@@ -646,11 +646,12 @@ async function renderWeekPick() {
 
 // ===================== Número de semana que se muestra =====================
 // Las sesiones guardan la semana dentro del plan (1, 2, 3…). Un plan que arranca en la
-// semana 5 (planes.semana_inicial = 5) muestra esa semana 1 como "Semana 5".
+// semana 5 lo dice en el nombre ("Plan de Backs · Semanas 5 a 8") y muestra su semana 1 como "Semana 5".
 const PLAN_FIRST = {};
-function learnPlan(p) { if (p?.id) PLAN_FIRST[p.id] = Number(p.semana_inicial) || 1; }
+const firstWeekOf = (p) => Number(p?.semana_inicial) || Number(String(p?.nombre || '').match(/Semanas (\d+) a \d+/i)?.[1]) || 1;
+function learnPlan(p) { if (p?.id) PLAN_FIRST[p.id] = firstWeekOf(p); }
 function semN(plan, n) {
-  const first = plan && typeof plan === 'object' ? Number(plan.semana_inicial) || PLAN_FIRST[plan.id] || 1 : PLAN_FIRST[plan] || 1;
+  const first = plan && typeof plan === 'object' ? firstWeekOf(plan) : PLAN_FIRST[plan] || 1;
   return n + first - 1;
 }
 async function learnPlans(ids) {
@@ -1497,6 +1498,12 @@ function pfSubir(D) {
       parsed = res; fileName = f.name; pday = 0;
       const g = S.grupos.find((x) => (res.plan.group || '').toUpperCase().replace('FOWARDS', 'FORWARDS').includes(x.nombre.toUpperCase()));
       if (g) gid = g.id;
+      // Si sigue al plan activo del grupo (ej. semanas 5 a 8 después de 1 a 4), arranca justo cuando termina ese
+      const prev = D.planes.find((x) => x.grupo_id === gid && x.estado === 'activo');
+      if ((res.plan.firstWeek || 1) > 1 && prev?.inicio) {
+        const d = new Date(prev.inicio + 'T00:00:00'); d.setDate(d.getDate() + 7 * (res.plan.firstWeek - firstWeekOf(prev)));
+        start = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      }
       draw();
     } catch (e) { parsed = null; draw(); showErr('No pude leer el archivo. Tiene que ser un Excel .xlsx.'); }
   }
@@ -1505,8 +1512,8 @@ function pfSubir(D) {
     try {
       const p = parsed.plan;
       const old = D.planes.filter((x) => x.grupo_id === gid && x.estado === 'activo');
-      const name = 'Plan de ' + grupoName(gid) + ' · ' + (start ? new Date(start + 'T00:00:00').toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }) : '');
-      const { data: plan, error: e1 } = await db.from('planes').insert({ grupo_id: gid, nombre: name, inicio: start || null, semanas: 4, dias: p.days.length, estado: 'borrador', origen: 'excel', archivo: fileName, creado_por: S.user.id, ...((p.firstWeek || 1) > 1 ? { semana_inicial: p.firstWeek } : {}) }).select().single();
+      const name = 'Plan de ' + grupoName(gid) + ' · ' + ((p.firstWeek || 1) > 1 ? `Semanas ${p.firstWeek} a ${p.firstWeek + 3} · ` : '') + (start ? new Date(start + 'T00:00:00').toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }) : '');
+      const { data: plan, error: e1 } = await db.from('planes').insert({ grupo_id: gid, nombre: name, inicio: start || null, semanas: 4, dias: p.days.length, estado: 'borrador', origen: 'excel', archivo: fileName, creado_por: S.user.id }).select().single();
       if (e1) throw e1;
       for (const d of p.days) {
         const rows = d.blocks.map((b, bi) => ({ plan_id: plan.id, dia: d.n, orden: bi, titulo: b.kind === 'core' ? 'Estabilidad central' : b.kind === 'amrap' ? 'Circuito AMRAP' : (b.label.match(/BLOQUE\s*\d+/i) || [b.label])[0].replace(/BLOQUE/i, 'Bloque'), tipo: b.kind === 'core' ? 'circuito' : b.kind === 'amrap' ? 'amrap' : b.exercises.length > 1 ? 'superserie' : 'bloque', semanas: b.weeks }));
@@ -1548,7 +1555,7 @@ function planToEditor(r, gid) {
   if (!r.plan) return emptyEditor(gid);
   const n = r.plan.semanas;
   return {
-    gid, nombre: r.plan.nombre, inicio: r.plan.inicio || '', semanas: n, dias: r.plan.dias, dia: 0, semanaInicial: Number(r.plan.semana_inicial) || 1,
+    gid, nombre: r.plan.nombre, inicio: r.plan.inicio || '', semanas: n, dias: r.plan.dias, dia: 0, semanaInicial: firstWeekOf(r.plan),
     bloques: r.bloques.map((b) => {
       const its = r.items.filter((i) => i.bloque_id === b.id);
       const w = (k) => b.semanas?.[k] || its[0]?.semanas?.[k] || {};
@@ -1667,7 +1674,7 @@ async function pfCrear(D) {
     if (!rows.length) return showErr('La rutina no tiene ejercicios. Escribí al menos uno.');
     const btn = $('#ed-publish'); btn.disabled = true; btn.textContent = 'Publicando…';
     try {
-      const { data: plan, error: e1 } = await db.from('planes').insert({ grupo_id: ed.gid, nombre: ed.nombre.trim() || 'Plan de ' + grupoName(ed.gid), inicio: ed.inicio || null, semanas: ed.semanas, dias: ed.dias, estado: 'borrador', origen: 'app', creado_por: S.user.id, ...((ed.semanaInicial || 1) > 1 ? { semana_inicial: ed.semanaInicial } : {}) }).select().single();
+      const { data: plan, error: e1 } = await db.from('planes').insert({ grupo_id: ed.gid, nombre: ed.nombre.trim() || 'Plan de ' + grupoName(ed.gid), inicio: ed.inicio || null, semanas: ed.semanas, dias: ed.dias, estado: 'borrador', origen: 'app', creado_por: S.user.id }).select().single();
       if (e1) throw e1;
       const order = {};
       const { data: bl, error: e2 } = await db.from('bloques').insert(rows.map((r) => ({ plan_id: plan.id, dia: r.dia, orden: (order[r.dia] = (order[r.dia] ?? -1) + 1), titulo: r.titulo, tipo: r.tipo, semanas: r.semanas }))).select();
