@@ -503,6 +503,7 @@ function render() {
   if (v === 'perfil') return renderPerfil();
   if (v === 'progreso') return renderProgreso();
   if (!S.perfil.grupo_id || v === 'grupo') return renderGroupPick();
+  if (v.startsWith('semana')) return renderWeekPick();
   if (v === 'cierre') return renderCierre();
   return renderEntreno();
 }
@@ -585,7 +586,7 @@ function renderGroupPick() {
   let picked = S.perfil.grupo_id || S.grupos[0]?.id;
   const draw = () => {
     $('#app').innerHTML = `<div class="wrap stack">
-      <div class="top"><span class="brand">${FOX}CBMM</span><span class="muted" style="letter-spacing:.08em;font-weight:650">${S.perfil.grupo_id ? 'CAMBIAR GRUPO' : 'PASO 2 DE 2'}</span></div>
+      <div class="top"><span class="brand">${FOX}CBMM</span><span class="muted" style="letter-spacing:.08em;font-weight:650">${S.perfil.grupo_id ? 'CAMBIAR GRUPO' : 'PASO 2 DE 3'}</span></div>
       <div><p class="eyebrow">Hola${S.perfil.nombre ? ', ' + esc(S.perfil.nombre.split(' ')[0]) : ''}</p><h1 class="h1">¿Qué rutina<br>hacés?</h1><p class="muted" style="margin:0">Elegí tu grupo. Vas a ver el plan que cargó el PF para ese grupo.</p></div>
       <div class="stack" role="radiogroup" aria-label="Grupo" style="gap:10px">
         ${S.grupos.map((g) => `<button type="button" class="choice" role="radio" aria-checked="${g.id === picked}" data-g="${g.id}"><span><b>${esc(g.nombre)}</b><span>${g.nombre === 'Lesionados' ? 'Readaptación · el PF la ajusta a cada caso' : 'Plan del grupo · 4 semanas'}</span></span><span class="dot" aria-hidden="true"></span></button>`).join('')}
@@ -595,10 +596,46 @@ function renderGroupPick() {
     </div>`;
     document.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { picked = Number(b.dataset.g); draw(); });
     $('#go').onclick = async () => {
+      const first = !S.perfil.grupo_id;
       const { error } = await db.from('perfiles').update({ grupo_id: picked }).eq('id', S.user.id);
       if (error) return fail(error);
-      S.perfil.grupo_id = picked; S.plan = null; LS.set('perfil-cache', { p: S.perfil, g: S.grupos }); go('entreno');
+      S.perfil.grupo_id = picked; S.plan = null; LS.set('perfil-cache', { p: S.perfil, g: S.grupos }); go(first ? 'semana?nuevo' : 'semana');
     };
+  };
+  draw();
+}
+
+// ===================== Elegir semana =====================
+// Aparece después de elegir el grupo. Si el plan del grupo no tiene más de una semana
+// (o el grupo todavía no tiene plan), se saltea y va directo al entrenamiento.
+async function renderWeekPick() {
+  const token = ++renderToken;
+  try { await ensurePlan(); } catch (e) { return fail(e); }
+  if (token !== renderToken) return;
+  const p = S.plan;
+  if (!p || (p.semanas || 1) <= 1) return go('entreno');
+  const nuevo = location.hash.includes('nuevo');
+  const now = currentWeek(p);
+  const range = (i) => {
+    if (!p.inicio) return '';
+    const a = new Date(p.inicio + 'T00:00:00'); a.setDate(a.getDate() + i * 7);
+    const b = new Date(a); b.setDate(b.getDate() + 6);
+    const f = (d) => d.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }).replace('.', '');
+    return f(a) + ' al ' + f(b);
+  };
+  let picked = S.week;
+  const draw = () => {
+    $('#app').innerHTML = `<div class="wrap stack">
+      <div class="top"><span class="brand">${FOX}CBMM</span><span class="muted" style="letter-spacing:.08em;font-weight:650">${nuevo ? 'PASO 3 DE 3' : 'ELEGIR SEMANA'}</span></div>
+      <div><p class="eyebrow">${esc(grupoName(p.grupo_id))} · ${esc(p.nombre)}</p><h1 class="h1">¿Qué semana<br>hacés?</h1><p class="muted" style="margin:0">El plan tiene ${p.semanas} semanas. ${p.inicio ? 'Te marcamos la que toca según el calendario.' : 'Elegí en cuál estás.'} Después la podés cambiar desde la pantalla del día.</p></div>
+      <div class="stack" role="radiogroup" aria-label="Semana" style="gap:10px">
+        ${Array.from({ length: p.semanas }, (_, i) => `<button type="button" class="choice" role="radio" aria-checked="${i === picked}" data-w="${i}"><span><b>Semana ${i + 1}</b><span>${[p.inicio && i === now ? 'Esta semana' : '', range(i)].filter(Boolean).join(' · ') || p.dias + ' días'}</span></span><span class="dot" aria-hidden="true"></span></button>`).join('')}
+      </div>
+      <button class="btn" id="go">Empezar</button>
+      <a href="#grupo" class="small" style="text-align:center;color:var(--muted);font-weight:700">Cambiar de grupo</a>
+    </div>`;
+    document.querySelectorAll('[data-w]').forEach((b) => b.onclick = () => { picked = Number(b.dataset.w); draw(); });
+    $('#go').onclick = () => { S.week = picked; LS.set('semana-' + p.id, picked); go('entreno'); };
   };
   draw();
 }
@@ -1662,7 +1699,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 // ---------- Aviso de versión nueva ----------
 // Cada vez que se publica un cambio: subir APP_VERSION acá y el mismo número en version.json
 // (primero este archivo, después version.json).
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 async function checkVersion() {
   if (!navigator.onLine || document.querySelector('.overlay.update')) return;
   try {
