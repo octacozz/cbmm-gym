@@ -603,7 +603,7 @@ function renderGroupPick() {
       const first = !S.perfil.grupo_id;
       const { error } = await db.from('perfiles').update({ grupo_id: picked }).eq('id', S.user.id);
       if (error) return fail(error);
-      S.perfil.grupo_id = picked; S.plan = null; LS.set('perfil-cache', { p: S.perfil, g: S.grupos }); go(first ? 'semana?nuevo' : 'semana');
+      S.perfil.grupo_id = picked; S.plan = null; S.track = null; LS.set('perfil-cache', { p: S.perfil, g: S.grupos }); go(first ? 'semana?nuevo' : 'semana');
     };
   };
   draw();
@@ -616,30 +616,23 @@ async function renderWeekPick() {
   const token = ++renderToken;
   try { await ensurePlan(); } catch (e) { return fail(e); }
   if (token !== renderToken) return;
-  const p = S.plan;
-  if (!p || (p.semanas || 1) <= 1) return go('entreno');
+  const p = S.plan, weeks = trackWeeks();
+  if (!p || weeks.length <= 1) return go('entreno');
   const nuevo = location.hash.includes('nuevo');
-  const now = currentWeek(p);
-  const range = (i) => {
-    if (!p.inicio) return '';
-    const a = new Date(p.inicio + 'T00:00:00'); a.setDate(a.getDate() + i * 7);
-    const b = new Date(a); b.setDate(b.getDate() + 6);
-    const f = (d) => d.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }).replace('.', '');
-    return f(a) + ' al ' + f(b);
-  };
-  let picked = S.week;
+  const now = S.track.some((r) => r.plan.inicio) ? currentTrackWeek() : null;
+  let picked = semN(p, S.week + 1);
   const draw = () => {
     $('#app').innerHTML = `<div class="wrap stack">
       <div class="top"><span class="brand">${FOX}CBMM</span><span class="muted" style="letter-spacing:.08em;font-weight:650">${nuevo ? 'PASO 3 DE 3' : 'ELEGIR SEMANA'}</span></div>
-      <div><p class="eyebrow">${esc(grupoName(p.grupo_id))} · ${esc(p.nombre)}</p><h1 class="h1">¿Qué semana<br>hacés?</h1><p class="muted" style="margin:0">El plan tiene ${p.semanas} semanas. ${p.inicio ? 'Te marcamos la que toca según el calendario.' : 'Elegí en cuál estás.'} Después la podés cambiar desde la pantalla del día.</p></div>
+      <div><p class="eyebrow">${esc(grupoName(p.grupo_id))} · Plan de fuerza</p><h1 class="h1">¿Qué semana<br>hacés?</h1><p class="muted" style="margin:0">El plan tiene ${weeks.length} semanas. ${now ? 'Te marcamos la que toca según el calendario.' : 'Elegí en cuál estás.'} Después la podés cambiar desde la pantalla del día.</p></div>
       <div class="stack" role="radiogroup" aria-label="Semana" style="gap:10px">
-        ${Array.from({ length: p.semanas }, (_, i) => `<button type="button" class="choice" role="radio" aria-checked="${i === picked}" data-w="${i}"><span><b>Semana ${semN(p, i + 1)}</b><span>${[p.inicio && i === now ? 'Esta semana' : '', range(i)].filter(Boolean).join(' · ') || p.dias + ' días'}</span></span><span class="dot" aria-hidden="true"></span></button>`).join('')}
+        ${weeks.map((w) => { const pl = S.track[w.k].plan; return `<button type="button" class="choice" role="radio" aria-checked="${w.n === picked}" data-w="${w.n}"><span><b>Semana ${w.n}</b><span>${[w.n === now ? 'Esta semana' : '', weekDates(pl, w.i)].filter(Boolean).join(' · ') || pl.dias + ' días'}</span></span><span class="dot" aria-hidden="true"></span></button>`; }).join('')}
       </div>
       <button class="btn" id="go">Empezar</button>
       <a href="#grupo" class="small" style="text-align:center;color:var(--muted);font-weight:700">Cambiar de grupo</a>
     </div>`;
     document.querySelectorAll('[data-w]').forEach((b) => b.onclick = () => { picked = Number(b.dataset.w); draw(); });
-    $('#go').onclick = () => { S.week = picked; LS.set('semana-' + p.id, picked); go('entreno'); };
+    $('#go').onclick = () => { setWeek(picked); LS.set('gsemana-' + p.grupo_id, picked); go('entreno'); };
   };
   draw();
 }
@@ -661,39 +654,78 @@ async function learnPlans(ids) {
 }
 
 // ===================== Plan del jugador =====================
-async function loadPlan(grupoId) {
+// Un grupo puede tener más de un plan activo, uno por tramo de semanas
+// (ej. "Plan de Backs · 16 nov" = semanas 1 a 4 y "Plan de Backs · Semanas 5 a 8"). El jugador ve todas seguidas.
+const lastWeekOf = (p) => firstWeekOf(p) + (p.semanas || 1) - 1;
+const overlap = (a, b) => firstWeekOf(a) <= lastWeekOf(b) && firstWeekOf(b) <= lastWeekOf(a);
+async function loadPlanContent(plan) {
+  const { data: bloques, error: e2 } = await db.from('bloques').select('*').eq('plan_id', plan.id).order('dia').order('orden');
+  if (e2) throw e2;
+  const ids = (bloques || []).map((b) => b.id);
+  const { data: items, error: e3 } = ids.length ? await db.from('items').select('*').in('bloque_id', ids).order('orden') : { data: [] };
+  if (e3) throw e3;
+  return { plan, bloques: bloques || [], items: items || [] };
+}
+async function loadTrack(grupoId) {
   try {
-    const { data: plan, error } = await db.from('planes').select('*').eq('grupo_id', grupoId).eq('estado', 'activo').maybeSingle();
+    const { data: planes, error } = await db.from('planes').select('*').eq('grupo_id', grupoId).eq('estado', 'activo').order('creado_en', { ascending: false });
     if (error) throw error;
-    let r = { plan: null, bloques: [], items: [] };
-    if (plan) {
-      const { data: bloques, error: e2 } = await db.from('bloques').select('*').eq('plan_id', plan.id).order('dia').order('orden');
-      if (e2) throw e2;
-      const ids = (bloques || []).map((b) => b.id);
-      const { data: items, error: e3 } = ids.length ? await db.from('items').select('*').in('bloque_id', ids).order('orden') : { data: [] };
-      if (e3) throw e3;
-      r = { plan, bloques: bloques || [], items: items || [] };
-    }
-    LS.set('plan-cache-' + grupoId, r);
-    return r;
+    const keep = [];
+    for (const p of planes || []) if (!keep.some((k) => overlap(k, p))) keep.push(p); // si se pisan, gana el más nuevo
+    keep.sort((a, b) => firstWeekOf(a) - firstWeekOf(b));
+    const track = await Promise.all(keep.map(loadPlanContent));
+    LS.set('track-cache-' + grupoId, track);
+    return track;
   } catch (e) {
-    const c = LS.get('plan-cache-' + grupoId, null);
+    const c = LS.get('track-cache-' + grupoId, null);
     if (c) return c;
+    const old = LS.get('plan-cache-' + grupoId, null);
+    if (old?.plan) return [old];
     throw e;
   }
+}
+// Plan de un grupo para la vista del PF (uno puntual, o el primero activo)
+async function loadPlan(grupoId, planId) {
+  const t = await loadTrack(grupoId);
+  return t.find((r) => !planId || r.plan.id === planId) || { plan: null, bloques: [], items: [] };
 }
 function currentWeek(plan) {
   if (!plan?.inicio) return 0;
   const diff = Math.floor((todayStart() - new Date(plan.inicio + 'T00:00:00')) / (7 * 86400000));
   return Math.max(0, Math.min(plan.semanas - 1, diff));
 }
+// Todas las semanas del grupo: [{ n: número que se ve, k: índice en el track, i: semana dentro de ese plan }]
+const trackWeeks = () => (S.track || []).flatMap((r, k) => Array.from({ length: r.plan.semanas || 1 }, (_, i) => ({ n: firstWeekOf(r.plan) + i, k, i })));
+function weekDates(plan, i) {
+  if (!plan?.inicio) return '';
+  const a = new Date(plan.inicio + 'T00:00:00'); a.setDate(a.getDate() + i * 7);
+  const b = new Date(a); b.setDate(b.getDate() + 6);
+  const f = (d) => d.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }).replace('.', '');
+  return f(a) + ' al ' + f(b);
+}
+// Semana que toca hoy según las fechas de inicio: el último plan que ya arrancó
+function currentTrackWeek() {
+  const t = S.track || [];
+  if (!t.length) return null;
+  const started = t.filter((r) => r.plan.inicio && new Date(r.plan.inicio + 'T00:00:00') <= todayStart());
+  const r = started.length ? started[started.length - 1] : t[0];
+  return firstWeekOf(r.plan) + currentWeek(r.plan);
+}
+function setWeek(n) {
+  const w = trackWeeks();
+  const x = w.find((e) => e.n === n) || w[0];
+  if (!x) { Object.assign(S, { plan: null, bloques: [], items: [], week: 0 }); return; }
+  Object.assign(S, S.track[x.k]);
+  S.week = x.i;
+  S.day = Math.min(LS.get('dia-' + S.plan.id, S.day || 0), (S.plan.dias || 1) - 1);
+}
 async function ensurePlan() {
-  if (S.plan && S.plan.grupo_id === S.perfil.grupo_id) return;
-  const r = await loadPlan(S.perfil.grupo_id);
-  Object.assign(S, r);
-  learnPlan(r.plan);
-  S.week = Math.min(LS.get('semana-' + (r.plan?.id || 0), currentWeek(r.plan)), (r.plan?.semanas || 1) - 1);
-  S.day = Math.min(LS.get('dia-' + (r.plan?.id || 0), 0), (r.plan?.dias || 1) - 1);
+  if (S.track && S.trackGid === S.perfil.grupo_id) return;
+  S.track = await loadTrack(S.perfil.grupo_id);
+  S.trackGid = S.perfil.grupo_id;
+  S.track.forEach((r) => learnPlan(r.plan));
+  const saved = LS.get('gsemana-' + S.perfil.grupo_id, null);
+  setWeek(trackWeeks().some((e) => e.n === saved) ? saved : currentTrackWeek());
   try {
     const { data: mx, error } = await db.from('maximos').select('*').eq('jugador_id', S.user.id);
     if (error) throw error;
@@ -897,9 +929,9 @@ async function renderEntreno() {
   const pctDone = total ? Math.round(done / total * 100) : 0;
   const unread = S.comentarios.filter((c) => c.autor_id !== S.user.id && !c.respuesta_vista).length;
   $('#app').innerHTML = `<div class="wrap">${head}
-    <div class="hero">${FOX}<p class="eyebrow">${esc(grupoName(p.grupo_id))} · ${esc(p.nombre)}</p><h1>Plan de<br>fuerza</h1><p>${p.semanas} semanas · ${p.dias} días por semana</p></div>
+    <div class="hero">${FOX}<p class="eyebrow">${esc(grupoName(p.grupo_id))} · ${esc(p.nombre)}</p><h1>Plan de<br>fuerza</h1><p>${trackWeeks().length} semanas · ${p.dias} días por semana</p></div>
     <p class="label" style="margin-top:22px">Semana</p>
-    <div class="grid" style="grid-template-columns:repeat(${Math.min(p.semanas, 6)},minmax(0,1fr))">${Array.from({ length: p.semanas }, (_, i) => `<button class="opt" data-act="week" data-i="${i}" aria-pressed="${i === S.week}">Semana ${semN(p, i + 1)}</button>`).join('')}</div>
+    <div class="grid" style="grid-template-columns:repeat(${Math.min(trackWeeks().length, 4)},minmax(0,1fr))">${trackWeeks().map((w) => `<button class="opt" data-act="week" data-i="${w.n}" aria-pressed="${w.n === semN(p, S.week + 1)}">Semana ${w.n}</button>`).join('')}</div>
     <p class="label" style="margin-top:15px">Entrenamiento</p>
     <div class="grid" style="grid-template-columns:repeat(${Math.min(p.dias, 7)},minmax(0,1fr))">${Array.from({ length: p.dias }, (_, i) => `<button class="opt" data-act="day" data-i="${i}" aria-pressed="${i === S.day}">Día ${i + 1}</button>`).join('')}</div>
     <div class="session"><h2>Semana ${semN(S.plan, S.week + 1)} · Día ${S.day + 1}</h2><span>${total && done === total ? 'Día completo ✓' : `${done} / ${total} series`}</span></div>
@@ -1006,7 +1038,7 @@ document.addEventListener('click', async (ev) => {
   const t = ev.target.closest('[data-act]'); if (!t) return;
   const a = t.dataset.act;
   try {
-    if (a === 'week') { S.week = Number(t.dataset.i); LS.set('semana-' + S.plan.id, S.week); return renderEntreno(); }
+    if (a === 'week') { setWeek(Number(t.dataset.i)); LS.set('gsemana-' + S.plan.grupo_id, Number(t.dataset.i)); return renderEntreno(); }
     if (a === 'day') { S.day = Number(t.dataset.i); LS.set('dia-' + S.plan.id, S.day); return renderEntreno(); }
     if (a === 'back-pf') { S.asPlayer = false; LS.set('as-player', false); return go('pf'); }
     if (a === 'set') {
@@ -1347,7 +1379,8 @@ function pfInicio(D) {
   const rows = S.grupos.map((g) => {
     const ps = jug.filter((p) => p.grupo_id === g.id);
     const pct = ps.length ? Math.round(ps.filter((p) => activeWeek.has(p.id)).length / ps.length * 100) : 0;
-    const plan = D.planes.find((pl) => pl.grupo_id === g.id && pl.estado === 'activo');
+    const act = D.planes.filter((pl) => pl.grupo_id === g.id && pl.estado === 'activo').sort((a, b) => firstWeekOf(a) - firstWeekOf(b));
+    const plan = act.length ? { nombre: act.map((x) => x.nombre).join(' + ') } : null;
     return `<tr><td><b style="text-transform:uppercase">${esc(g.nombre)}</b></td><td>${ps.length}</td><td><span class="row" style="gap:10px;flex-wrap:nowrap"><span class="bar" style="flex:1;margin:0;height:8px"><span style="width:${pct}%"></span></span><b style="min-width:40px">${pct}%</b></span></td><td>${plan ? `<span class="pill ok">Activo</span><small>${esc(plan.nombre)}</small>` : '<span class="pill warn">Sin plan</span>'}</td></tr>`;
   }).join('');
   const attend = [
@@ -1415,26 +1448,29 @@ function pfJugadores(D) {
 }
 
 async function pfRutinas(D) {
-  let gid = LS.get('pf-grupo', S.grupos[0]?.id), week = 0;
+  let gid = LS.get('pf-grupo', S.grupos[0]?.id), week = 0, pid = null;
   const draw = async () => {
-    const plan = D.planes.find((p) => p.grupo_id === gid && p.estado === 'activo');
+    const acts = D.planes.filter((p) => p.grupo_id === gid && p.estado === 'activo').sort((a, b) => firstWeekOf(a) - firstWeekOf(b));
+    const plan = acts.find((p) => p.id === pid) || acts.find((p) => { const i = currentWeek(p); return p.inicio && new Date(p.inicio + 'T00:00:00') <= todayStart() && i < p.semanas; }) || acts[0];
     let body = '';
     if (!plan) body = `<section class="panel" style="text-align:center;padding:40px 20px"><h2 style="margin:0 0 6px">${esc(grupoName(gid))} no tiene rutina</h2><p class="muted" style="margin:0 0 16px">Los jugadores de este grupo no ven ningún plan. Subí el Excel para publicarlo.</p><a class="btn small" href="#pf-subir">Subir Excel</a></section>`;
     else {
-      const r = await loadPlan(gid);
+      const r = await loadPlan(gid, plan.id);
       const doneBy = {};
       for (const s of D.sesiones.filter((s) => s.plan_id === plan.id && s.semana === week + 1)) (doneBy[s.dia] ||= new Set()).add(s.jugador_id);
       const nGroup = D.perfiles.filter((p) => p.grupo_id === gid && p.rol === 'jugador').length;
-      body = `<section class="panel row between" style="background:linear-gradient(135deg,#17264b,#0f1a33)"><div><p class="eyebrow">${esc(grupoName(gid))} · activo</p><h2 style="margin:6px 0 2px;font-size:24px">${esc(plan.nombre)}</h2><p class="small muted" style="margin:0">${plan.inicio ? 'Empezó el ' + fmtDate(plan.inicio) + ' · ' : ''}${plan.semanas} semanas · ${plan.dias} días · ${plan.origen === 'excel' ? 'desde Excel' : 'creado en la app'}</p></div>
+      body = `<section class="panel row between" style="background:linear-gradient(135deg,#17264b,#0f1a33)"><div><p class="eyebrow">${esc(grupoName(gid))} · activo${acts.length > 1 ? ` · semanas ${firstWeekOf(plan)} a ${lastWeekOf(plan)}` : ''}</p><h2 style="margin:6px 0 2px;font-size:24px">${esc(plan.nombre)}</h2><p class="small muted" style="margin:0">${plan.inicio ? 'Empezó el ' + fmtDate(plan.inicio) + ' · ' : ''}${plan.semanas} semanas · ${plan.dias} días · ${plan.origen === 'excel' ? 'desde Excel' : 'creado en la app'}</p></div>
         <div class="row"><button class="btn small" data-edit-plan="${gid}">Editar rutina</button><a class="btn small ghost" href="#pf-subir">Reemplazar con Excel</a><button class="btn small ghost" id="archive">Quitar plan</button></div></section>
-        <div class="row" style="gap:6px"><span class="label" style="margin:0">Semana</span>${Array.from({ length: plan.semanas }, (_, i) => `<button class="opt" style="padding:0 14px;border-radius:999px" data-w="${i}" aria-pressed="${i === week}">Semana ${semN(plan, i + 1)}${i === currentWeek(plan) ? ' · ahora' : ''}</button>`).join('')}</div>
+        ${acts.length > 1 ? `<div class="row" style="gap:6px"><span class="label" style="margin:0">Tramo</span>${acts.map((x) => `<button class="opt" style="padding:0 14px;border-radius:999px" data-pid="${x.id}" aria-pressed="${x.id === plan.id}">Semanas ${firstWeekOf(x)} a ${lastWeekOf(x)}</button>`).join('')}</div>` : ''}
+        <div class="row" style="gap:6px"><span class="label" style="margin:0">Semana</span>${Array.from({ length: plan.semanas }, (_, i) => `<button class="opt" style="padding:0 14px;border-radius:999px" data-w="${i}" aria-pressed="${i === week}">Semana ${semN(plan, i + 1)}${i === currentWeek(plan) && plan.inicio && new Date(plan.inicio + 'T00:00:00') <= todayStart() ? ' · ahora' : ''}</button>`).join('')}</div>
         <div class="days">${Array.from({ length: plan.dias }, (_, d) => `<section class="panel"><div class="row between"><h3 style="margin:0;font-size:20px;text-transform:uppercase">Día ${d + 1}</h3><span class="small ${doneBy[d + 1]?.size ? '' : 'muted'}" style="font-weight:800;${doneBy[d + 1]?.size ? 'color:var(--ok)' : ''}">${doneBy[d + 1]?.size || 0} de ${nGroup}</span></div>
           ${r.bloques.filter((b) => b.dia === d + 1).map((b) => `<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px"><p class="eyebrow" style="font-size:10px;margin-bottom:4px">${esc(b.titulo)}</p>${r.items.filter((i) => i.bloque_id === b.id).map((i) => { const w = i.semanas[week] || {}; return `<div class="row between" style="flex-wrap:nowrap;font-size:13px;padding:2px 0"><span>${esc(i.nombre)}</span><span class="muted" style="text-align:right;flex:none">${esc(prescription(w))}${w.carga?.text ? `<br><b style="color:#ff8a8a">${esc(w.carga.text)}</b>` : ''}</span></div>`; }).join('')}</div>`).join('')}</section>`).join('')}</div>`;
     }
     pfShell('pf-rutinas', `<div class="row between" style="align-items:flex-end"><h1 class="h1">Rutinas actuales</h1><div class="row" style="gap:6px">${S.grupos.map((g) => `<button class="opt" style="padding:0 16px" data-g="${g.id}" aria-pressed="${g.id === gid}">${esc(g.nombre)}</button>`).join('')}</div></div>${body}`);
-    document.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { gid = Number(b.dataset.g); LS.set('pf-grupo', gid); week = 0; draw(); });
+    document.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { gid = Number(b.dataset.g); LS.set('pf-grupo', gid); week = 0; pid = null; draw(); });
+    document.querySelectorAll('[data-pid]').forEach((b) => b.onclick = () => { pid = Number(b.dataset.pid); week = 0; draw(); });
     document.querySelectorAll('[data-w]').forEach((b) => b.onclick = () => { week = Number(b.dataset.w); draw(); });
-    document.querySelectorAll('[data-edit-plan]').forEach((b) => b.onclick = async () => { const r = await loadPlan(gid); LS.set('editor-v1', planToEditor(r, gid)); go('pf-crear'); });
+    document.querySelectorAll('[data-edit-plan]').forEach((b) => b.onclick = async () => { const r = await loadPlan(gid, plan.id); LS.set('editor-v1', planToEditor(r, gid)); go('pf-crear'); });
     const ar = $('#archive'); if (ar) {
       ar.onclick = async () => {
         if (ar.dataset.armed) { const { error } = await db.from('planes').update({ estado: 'archivado' }).eq('id', plan.id); if (error) return fail(error); toast('Plan quitado'); D.planes = D.planes.filter((p) => p.id !== plan.id); draw(); }
@@ -1468,7 +1504,7 @@ function pfSubir(D) {
           <div class="panel"><label class="row between small"><span><span class="label" style="display:block;margin:0">3 · Empieza el</span>Lunes de la semana ${parsed?.plan.firstWeek || 1}</span><input type="date" id="start" value="${start}" class="input" style="width:auto;min-height:42px"></label></div>
           <div class="msg err" id="err" hidden></div>
           <button class="btn" id="publish"${parsed ? '' : ' disabled'}>Publicar para ${esc(grupoName(gid))}</button>
-          <p class="small muted" style="margin:0">Si el grupo ya tenía un plan activo, queda reemplazado por este. Lo que cargaron los jugadores en el plan anterior se guarda.</p>
+          <p class="small muted" style="margin:0">Si el grupo ya tenía un plan activo para esas mismas semanas, queda reemplazado por este. Si es la continuación (ej. semanas 5 a 8), se suma y el jugador ve todas las semanas seguidas. Lo que cargaron los jugadores en el plan anterior se guarda.</p>
         </section>
         <section class="panel stack" style="flex:3 1 460px;min-width:0">
           ${!parsed ? '<p class="muted" style="text-align:center;padding:60px 10px;margin:0">Cuando subas el Excel, acá vas a ver qué hay que corregir y cómo quedó leído el plan.</p>' : `
@@ -1499,7 +1535,7 @@ function pfSubir(D) {
       const g = S.grupos.find((x) => (res.plan.group || '').toUpperCase().replace('FOWARDS', 'FORWARDS').includes(x.nombre.toUpperCase()));
       if (g) gid = g.id;
       // Si sigue al plan activo del grupo (ej. semanas 5 a 8 después de 1 a 4), arranca justo cuando termina ese
-      const prev = D.planes.find((x) => x.grupo_id === gid && x.estado === 'activo');
+      const prev = D.planes.filter((x) => x.grupo_id === gid && x.estado === 'activo' && lastWeekOf(x) < (res.plan.firstWeek || 1)).sort((a, b) => lastWeekOf(b) - lastWeekOf(a))[0];
       if ((res.plan.firstWeek || 1) > 1 && prev?.inicio) {
         const d = new Date(prev.inicio + 'T00:00:00'); d.setDate(d.getDate() + 7 * (res.plan.firstWeek - firstWeekOf(prev)));
         start = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -1511,7 +1547,9 @@ function pfSubir(D) {
     const btn = $('#publish'); btn.disabled = true; btn.textContent = 'Publicando…';
     try {
       const p = parsed.plan;
-      const old = D.planes.filter((x) => x.grupo_id === gid && x.estado === 'activo');
+      // Se reemplazan solo los planes activos que se pisan con estas semanas (subir la 5 a 8 no saca la 1 a 4)
+      const fw = p.firstWeek || 1;
+      const old = D.planes.filter((x) => x.grupo_id === gid && x.estado === 'activo' && overlap(x, { nombre: fw > 1 ? `Semanas ${fw} a ${fw + 3}` : '', semanas: 4 }));
       const name = 'Plan de ' + grupoName(gid) + ' · ' + ((p.firstWeek || 1) > 1 ? `Semanas ${p.firstWeek} a ${p.firstWeek + 3} · ` : '') + (start ? new Date(start + 'T00:00:00').toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }) : '');
       const { data: plan, error: e1 } = await db.from('planes').insert({ grupo_id: gid, nombre: name, inicio: start || null, semanas: 4, dias: p.days.length, estado: 'borrador', origen: 'excel', archivo: fileName, creado_por: S.user.id }).select().single();
       if (e1) throw e1;
@@ -1529,7 +1567,7 @@ function pfSubir(D) {
       const { error: e4 } = await db.from('planes').update({ estado: 'activo' }).eq('id', plan.id);
       if (e4) throw e4;
       toast('Publicado para ' + grupoName(gid) + ' ✓');
-      S.plan = null; go('pf-rutinas');
+      S.plan = null; S.track = null; go('pf-rutinas');
     } catch (e) { btn.disabled = false; btn.textContent = 'Publicar para ' + grupoName(gid); fail(e); }
   }
   draw();
@@ -1674,7 +1712,8 @@ async function pfCrear(D) {
     if (!rows.length) return showErr('La rutina no tiene ejercicios. Escribí al menos uno.');
     const btn = $('#ed-publish'); btn.disabled = true; btn.textContent = 'Publicando…';
     try {
-      const { data: plan, error: e1 } = await db.from('planes').insert({ grupo_id: ed.gid, nombre: ed.nombre.trim() || 'Plan de ' + grupoName(ed.gid), inicio: ed.inicio || null, semanas: ed.semanas, dias: ed.dias, estado: 'borrador', origen: 'app', creado_por: S.user.id }).select().single();
+      const fw = ed.semanaInicial || 1;
+      const { data: plan, error: e1 } = await db.from('planes').insert({ grupo_id: ed.gid, nombre: (() => { const n = ed.nombre.trim() || 'Plan de ' + grupoName(ed.gid); return fw > 1 && !/Semanas \d+ a \d+/i.test(n) ? `${n} · Semanas ${fw} a ${fw + ed.semanas - 1}` : n; })(), inicio: ed.inicio || null, semanas: ed.semanas, dias: ed.dias, estado: 'borrador', origen: 'app', creado_por: S.user.id }).select().single();
       if (e1) throw e1;
       const order = {};
       const { data: bl, error: e2 } = await db.from('bloques').insert(rows.map((r) => ({ plan_id: plan.id, dia: r.dia, orden: (order[r.dia] = (order[r.dia] ?? -1) + 1), titulo: r.titulo, tipo: r.tipo, semanas: r.semanas }))).select();
@@ -1684,11 +1723,11 @@ async function pfCrear(D) {
       rows.forEach((r) => { const o = (used[r.dia] = (used[r.dia] ?? -1) + 1); const blk = bl.find((x) => x.dia === r.dia && x.orden === o); r.items.forEach((it, ii) => items.push({ bloque_id: blk.id, orden: ii, nombre: it.nombre, semanas: it.semanas })); });
       const { error: e3 } = await db.from('items').insert(items);
       if (e3) throw e3;
-      const old = D.planes.filter((x) => x.grupo_id === ed.gid && x.estado === 'activo');
+      const old = D.planes.filter((x) => x.grupo_id === ed.gid && x.estado === 'activo' && overlap(x, { nombre: fw > 1 ? `Semanas ${fw} a ${fw + ed.semanas - 1}` : '', semanas: ed.semanas }));
       if (old.length) { const { error } = await db.from('planes').update({ estado: 'archivado' }).in('id', old.map((o) => o.id)); if (error) throw error; }
       const { error: e4 } = await db.from('planes').update({ estado: 'activo' }).eq('id', plan.id);
       if (e4) throw e4;
-      LS.set('editor-v1', null); S.plan = null;
+      LS.set('editor-v1', null); S.plan = null; S.track = null;
       toast('Rutina publicada para ' + grupoName(ed.gid) + ' ✓'); go('pf-rutinas');
     } catch (e) { btn.disabled = false; btn.textContent = 'Publicar para ' + grupoName(ed.gid); fail(e); }
   }
@@ -1729,7 +1768,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 // ---------- Aviso de versión nueva ----------
 // Cada vez que se publica un cambio: subir APP_VERSION acá y el mismo número en version.json
 // (primero este archivo, después version.json).
-const APP_VERSION = 8;
+const APP_VERSION = 9;
 async function checkVersion() {
   if (!navigator.onLine || document.querySelector('.overlay.update')) return;
   try {
