@@ -185,7 +185,8 @@ details.cuenta summary::-webkit-details-marker{display:none}
 details.cuenta summary::after{content:"›";font-size:22px;color:var(--faint);transition:transform .15s}
 details.cuenta[open] summary::after{transform:rotate(90deg)}
 /* Franja de "Ver como jugador" */
-.asp{position:fixed;z-index:16;top:max(12px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right),calc((100vw - 640px) / 2 + 16px));display:flex;align-items:center;gap:8px;padding:3px 3px 3px 12px;border:1px solid var(--line2);border-radius:999px;background:rgba(18,28,51,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:var(--muted);font-size:12px;font-weight:700}
+.asp{position:absolute;z-index:16;top:calc(max(18px,env(safe-area-inset-top)) - 6px);right:max(16px,env(safe-area-inset-right),calc((100% - 640px) / 2 + 16px));display:flex;align-items:center;gap:8px;padding:3px 3px 3px 12px;border:1px solid var(--line2);border-radius:999px;background:var(--panel);color:var(--muted);font-size:12px;font-weight:700}
+body:has(.asp) .wrap>.top:first-child,body:has(.asp) .wrap>.net+.top{min-height:28px;margin-bottom:26px}
 .asp button{border:0;border-radius:999px;background:var(--fill);color:#fff;font-weight:800;font-size:12px;min-height:32px;padding:0 12px}
 /* PF en el celular: pestañas abajo con "Más" */
 .pf-tabs{display:none}
@@ -2173,7 +2174,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 // ---------- Aviso de versión nueva ----------
 // Cada vez que se publica un cambio: subir APP_VERSION acá y el mismo número en version.json
 // (primero este archivo, después version.json).
-const APP_VERSION = 18;
+const APP_VERSION = 19;
 async function checkVersion() {
   if (!navigator.onLine || document.querySelector('.overlay.update')) return;
   try {
