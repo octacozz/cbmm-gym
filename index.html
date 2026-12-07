@@ -1315,7 +1315,11 @@ async function renderVideos() {
   await loadVideos(true);
   if (token !== renderToken) return;
   const openId = Number(view().split('/')[1]) || null;
-  let q = '', cat = 'Todos', adding = false, busy = false;
+  let q = '', cat = 'Todos', adding = false, busy = false, editing = null;
+  // Nombres de ejercicios de los planes, para sugerir el nombre exacto (así aparece "Ver video" en el entrenamiento)
+  let planNames = [];
+  if (pf) { const { data } = await db.from('items').select('nombre').limit(5000); planNames = [...new Map((data || []).map((i) => [catalogKey(i.nombre), i.nombre.trim()])).values()].sort((a, b) => a.localeCompare(b)); }
+  if (token !== renderToken) return;
   const back = isPF() ? '<a href="#pf">Volver a la vista PF</a>' : '<a href="#perfil">Volver al perfil</a>';
   const draw = () => {
     const vids = S.videos;
@@ -1324,8 +1328,8 @@ async function renderVideos() {
     const groups = new Map(); for (const v of list) { const g = v.categoria || 'Otros'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(v); }
     const form = `<form id="f-vid" class="panel stack" style="gap:12px">
         <h2 style="margin:0;font-size:18px">Nuevo video</h2>
-        <label class="field">Ejercicio<input name="nombre" required maxlength="120" placeholder="Ej.: Sentadilla búlgara" autocomplete="off"></label>
-        <label class="field">Categoría<input name="categoria" list="vid-cats" maxlength="60" placeholder="Ej.: Piernas, Core, Movilidad" autocomplete="off"><datalist id="vid-cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
+        <label class="field">Ejercicio<input name="nombre" list="vid-names" required maxlength="120" placeholder="Ej.: Sentadilla búlgara" autocomplete="off"></label>
+        <label class="field">Categoría<input name="categoria" list="vid-cats" maxlength="60" placeholder="Ej.: Piernas, Core, Movilidad" autocomplete="off"></label>
         <label class="field">Video (hasta ${VID_MAX_MB} MB)<input type="file" name="file" accept="video/*"></label>
         <label class="field">o link de YouTube<input name="url" type="url" placeholder="https://youtu.be/…" autocomplete="off"></label>
         <label class="field">Cómo hacerlo (opcional)<textarea name="como" maxlength="600" placeholder="Claves técnicas, errores comunes…"></textarea></label>
@@ -1333,37 +1337,61 @@ async function renderVideos() {
         <div class="msg err" id="vid-err" hidden></div>
         <div class="row"><button class="btn small" type="submit"${busy ? ' disabled' : ''}>${busy ? 'Subiendo…' : 'Guardar video'}</button><button class="btn small ghost" type="button" id="vid-cancel">Cancelar</button></div>
       </form>`;
+    const editForm = (v) => `<form class="card stack" id="f-edit" data-id="${v.id}" style="gap:12px">
+        <h3>Editar video</h3>
+        <label class="field">Ejercicio<input name="nombre" list="vid-names" required maxlength="120" value="${esc(v.nombre)}" autocomplete="off"></label>
+        <p class="small muted" style="margin:-4px 0 0">${planNames.some((n) => catalogKey(n) === catalogKey(v.nombre)) ? '✓ Coincide con un ejercicio del plan: el jugador ve "Ver video" ahí.' : 'No coincide con ningún ejercicio del plan. Elegí el nombre de la lista para que aparezca en el entrenamiento.'}</p>
+        <label class="field">Categoría<input name="categoria" list="vid-cats" maxlength="60" value="${esc(v.categoria || '')}" autocomplete="off"></label>
+        <label class="field">Cómo hacerlo (opcional)<textarea name="como" maxlength="600">${esc(v.como_hacerlo || '')}</textarea></label>
+        <div class="row"><button class="btn small" type="submit">Guardar</button><button class="btn small ghost" type="button" id="edit-cancel">Cancelar</button><button class="linkbtn red" type="button" data-del="${v.id}" style="margin-left:auto">Borrar video</button></div>
+      </form>`;
     $('#app').innerHTML = `<div class="wrap stack">
+      <datalist id="vid-names">${planNames.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+      <datalist id="vid-cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       <div class="top"><span class="brand">${FOX}CBMM</span>${back}</div>
       <div><p class="eyebrow">${pf ? 'Para los jugadores' : 'Técnica'}</p><h1 class="h1">Videos de<br>ejercicios</h1><p class="small muted" style="margin:0">${pf ? 'Subí videos de cómo se hace cada ejercicio. Los ven todos los jugadores desde su perfil.' : 'Cómo se hace cada ejercicio, cargado por los PF.'}</p></div>
       ${pf ? (adding ? form : '<button class="btn" id="vid-add">Subir un video</button>') : ''}
       ${vids.length ? `<input class="input" type="search" id="vid-q" placeholder="Buscar ejercicio" value="${esc(q)}" aria-label="Buscar ejercicio">
         ${cats.length > 1 ? `<div class="row" style="gap:6px">${['Todos', ...cats].map((c) => `<button class="opt" style="padding:6px 12px" data-cat="${esc(c)}" aria-pressed="${c === cat}">${esc(c)}</button>`).join('')}</div>` : ''}
-        <div id="vid-list">${list.length ? [...groups.entries()].map(([g, vs]) => `<p class="group-label">${esc(g)}</p>${vs.map((v) => `<details class="card vidcard" data-id="${v.id}"${v.id === openId ? ' open' : ''}>
-            <summary><span class="play" aria-hidden="true">▶</span><span style="flex:1;min-width:0"><h3>${esc(v.nombre)}</h3>${v.como_hacerlo ? `<p class="target">${esc(v.como_hacerlo.split('\n')[0].slice(0, 80))}</p>` : ''}</span></summary>
+        <div id="vid-list">${list.length ? [...groups.entries()].map(([g, vs]) => `<p class="group-label">${esc(g)}</p>${vs.map((v) => v.id === editing ? editForm(v) : `<details class="card vidcard" data-id="${v.id}"${v.id === openId ? ' open' : ''}>
+            <summary><span class="play" aria-hidden="true">▶</span><span style="flex:1;min-width:0"><h3>${esc(v.nombre)}</h3>${v.como_hacerlo ? `<p class="target">${esc(v.como_hacerlo.split('\n')[0].slice(0, 80))}</p>` : ''}</span>${pf ? `<button class="btn small ghost" type="button" data-edit="${v.id}" style="min-height:36px;padding:0 12px">Editar</button>` : ''}</summary>
             <div class="vid-body" data-body="${v.id}"></div>
           </details>`).join('')}`).join('') : '<p class="small muted">No hay videos con esa búsqueda.</p>'}</div>`
         : `<div class="panel"><p class="small muted" style="margin:0">${pf ? 'Todavía no subiste videos.' : 'Los PF todavía no subieron videos.'}</p></div>`}
     </div>`;
     const fill = (d) => {
       const v = S.videos.find((x) => x.id === Number(d.dataset.id)); const body = d.querySelector('.vid-body');
-      if (d.open && !body.innerHTML) body.innerHTML = `${videoPlayer(v)}${v.como_hacerlo ? `<p class="small" style="white-space:pre-wrap;margin:10px 0 0">${esc(v.como_hacerlo)}</p>` : ''}${pf ? `<div class="row" style="margin-top:6px"><button class="linkbtn red" data-del="${v.id}">Borrar video</button></div>` : ''}`;
+      if (d.open && !body.innerHTML) body.innerHTML = `${videoPlayer(v)}${v.como_hacerlo ? `<p class="small" style="white-space:pre-wrap;margin:10px 0 0">${esc(v.como_hacerlo)}</p>` : ''}`;
       if (!d.open) { body.querySelectorAll('video').forEach((x) => x.pause()); body.querySelectorAll('iframe').forEach((x) => { body.innerHTML = ''; }); }
     };
     document.querySelectorAll('details.vidcard').forEach((d) => { fill(d); d.addEventListener('toggle', () => fill(d)); });
     if (openId) document.querySelector(`details.vidcard[data-id="${openId}"]`)?.scrollIntoView({ block: 'start' });
     const qi = $('#vid-q'); if (qi) qi.oninput = () => { q = qi.value; const pos = qi.selectionStart; draw(); const n = $('#vid-q'); n.focus(); n.setSelectionRange(pos, pos); };
     document.querySelectorAll('[data-cat]').forEach((b) => b.onclick = () => { cat = b.dataset.cat; draw(); });
-    if ($('#vid-add')) $('#vid-add').onclick = () => { adding = true; draw(); $('#f-vid [name=nombre]').focus(); };
+    if ($('#vid-add')) $('#vid-add').onclick = () => { adding = true; editing = null; draw(); $('#f-vid [name=nombre]').focus(); };
     if ($('#vid-cancel')) $('#vid-cancel').onclick = () => { adding = false; draw(); };
     document.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
       const v = S.videos.find((x) => x.id === Number(b.dataset.del));
       if (!confirm(`¿Borrar el video de "${v.nombre}"? Los jugadores dejan de verlo.`)) return;
-      const { error } = await db.from('ejercicios').delete().eq('id', v.id);
+      const { data: gone, error } = await db.from('ejercicios').delete().eq('id', v.id).select('id');
       if (error) return fail(error);
+      if (!gone?.length) return toast('No se pudo borrar: tu usuario no tiene permiso de PF');
       if (isStorageVideo(v.video_url)) await db.storage.from('videos').remove([decodeURIComponent(v.video_url.split('/public/videos/')[1])]);
-      S.videos = S.videos.filter((x) => x.id !== v.id); LS.set('videos-cache', S.videos); toast('Video borrado'); draw();
+      S.videos = S.videos.filter((x) => x.id !== v.id); LS.set('videos-cache', S.videos); editing = null; toast('Video borrado'); draw();
     });
+    document.querySelectorAll('[data-edit]').forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); editing = Number(b.dataset.edit); adding = false; draw(); $('#f-edit [name=nombre]')?.focus(); });
+    if ($('#edit-cancel')) $('#edit-cancel').onclick = () => { editing = null; draw(); };
+    const fe = $('#f-edit');
+    if (fe) fe.onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(fe), id = Number(fe.dataset.id);
+      const vals = { nombre: String(fd.get('nombre')).trim(), categoria: String(fd.get('categoria') || '').trim() || null, como_hacerlo: String(fd.get('como') || '').trim() || null };
+      if (!vals.nombre) return toast('Poné el nombre del ejercicio');
+      const { data, error } = await db.from('ejercicios').update(vals).eq('id', id).select().single();
+      if (error) return fail(error);
+      S.videos = S.videos.map((x) => (x.id === id ? data : x)).sort((a, b) => a.nombre.localeCompare(b.nombre)); LS.set('videos-cache', S.videos);
+      editing = null; toast('Video actualizado ✓'); draw();
+    };
     const f = $('#f-vid');
     if (f) f.onsubmit = async (e) => {
       e.preventDefault(); if (busy) return;
@@ -1953,7 +1981,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 // ---------- Aviso de versión nueva ----------
 // Cada vez que se publica un cambio: subir APP_VERSION acá y el mismo número en version.json
 // (primero este archivo, después version.json).
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 async function checkVersion() {
   if (!navigator.onLine || document.querySelector('.overlay.update')) return;
   try {
