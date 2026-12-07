@@ -135,6 +135,16 @@ td small{display:block;color:var(--muted);font-size:12px}
 .issue b{display:block}
 .drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:140px;padding:20px;border-radius:16px;border:2px dashed var(--line2);background:var(--panel2);text-align:center;cursor:pointer}
 .drop.over{border-color:var(--accent)}
+details.vidcard summary{display:flex;align-items:center;gap:12px;cursor:pointer;list-style:none}
+details.vidcard summary::-webkit-details-marker{display:none}
+details.vidcard .play{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--fill);color:#fff;font-size:13px;padding-left:2px}
+details.vidcard[open] .play{background:var(--accent)}
+details.vidcard[open] summary .target{display:none}
+.vid-body:not(:empty){margin-top:12px}
+.vid{display:block;width:100%;max-height:70vh;border-radius:12px;background:#000}
+.vid-frame{position:relative;padding-top:56.25%;border-radius:12px;overflow:hidden;background:#000}
+.vid-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.vid-link{display:inline-flex;align-items:center;gap:5px;margin-top:5px;font-size:13px;font-weight:750;text-decoration:none}
 .drop b{font-size:17px}
 .toast{position:fixed;left:50%;bottom:max(90px,calc(env(safe-area-inset-bottom) + 80px));transform:translateX(-50%);z-index:20;background:var(--ink);color:var(--bg);font-weight:700;font-size:14px;padding:10px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.4);max-width:calc(100% - 32px)}
 .net{position:fixed;top:0;left:0;right:0;z-index:30;background:var(--warn);color:#0a1122;font-weight:700;font-size:13px;text-align:center;padding:calc(6px + env(safe-area-inset-top)) 16px 6px}
@@ -502,10 +512,11 @@ function render() {
     return renderLogin();
   }
   if (!S.perfil) return;
-  if (isPF() && !v.startsWith('pf') && v !== 'perfil' && v !== 'progreso') return go('pf');
+  if (isPF() && !v.startsWith('pf') && v !== 'perfil' && v !== 'progreso' && !v.startsWith('videos')) return go('pf');
   if (v.startsWith('pf') && isPF()) return renderPF(v);
   if (v === 'perfil') return renderPerfil();
   if (v === 'progreso') return renderProgreso();
+  if (v === 'videos' || v.startsWith('videos/')) return renderVideos();
   if (!S.perfil.grupo_id || v === 'grupo') return renderGroupPick();
   if (v.startsWith('semana')) return renderWeekPick();
   if (v === 'cierre') return renderCierre();
@@ -877,7 +888,7 @@ const maxKey = (name) => catalogKey(name);
 let renderToken = 0;
 async function renderEntreno() {
   const token = ++renderToken;
-  try { await ensurePlan(); await loadSession(); } catch (e) { return fail(e); }
+  try { await Promise.all([ensurePlan().then(loadSession), loadVideos()]); } catch (e) { return fail(e); }
   if (token !== renderToken) return;
   const p = S.plan;
   const head = `<div class="top"><span class="brand">${FOX}CBMM</span>
@@ -921,7 +932,7 @@ async function renderEntreno() {
       const ramp = w.series?.ramp && mx && w.carga?.pct ? `<p class="ramp">${sets.map((s, k) => `S${k + 1} ${esc(s.reps.replace(' reps', ''))}×${kgFmt(roundKg(mx * s.pct / 100))}`).join(' · ')} kg</p>` : '';
       const pv = (S.prev[it.id] ? `<p class="prev">Semana ${semN(S.plan, S.prev[it.id].week)}: ${kgFmt(S.prev[it.id].kg)} kg</p>` : '') + (S.prevNota[it.id] ? `<p class="note mine"><small>Tu nota · semana ${semN(S.plan, S.prevNota[it.id].week)}</small>${esc(S.prevNota[it.id].texto)}</p>` : '');
       const wv = S.series[it.id + ':0']?.kg;
-      cards += `<article class="card${d === sets.length ? ' done' : ''}"><div class="card-top"><span class="num">${String(num).padStart(2, '0')}</span><div style="flex:1;min-width:0"><h3>${esc(it.nombre)}</h3><p class="target">${esc(targetLine(b, w))}</p>${ll ? `<p class="load">${ll}</p>` : ''}${pv}${ramp}</div></div>
+      cards += `<article class="card${d === sets.length ? ' done' : ''}"><div class="card-top"><span class="num">${String(num).padStart(2, '0')}</span><div style="flex:1;min-width:0"><h3>${esc(it.nombre)}</h3><p class="target">${esc(targetLine(b, w))}</p>${ll ? `<p class="load">${ll}</p>` : ''}${pv}${ramp}${videoFor(it.nombre) ? `<a class="vid-link" href="#videos/${videoFor(it.nombre).id}">▶ Ver video</a>` : ''}</div></div>
         <div class="log"><div class="sets">${btns}</div><label class="weight"><input inputmode="decimal" data-act="kg" data-item="${it.id}" value="${wv != null ? kgFmt(wv) : ''}" placeholder="—" aria-label="Peso usado en ${esc(it.nombre)}"> kg</label></div>
         ${noteBlock(it.id, it.nombre)}${commentBlock(it.id, it.nombre)}</article>`;
     }
@@ -1192,6 +1203,7 @@ async function renderPerfil() {
     <div class="row" style="gap:14px"><span class="avatar" style="width:60px;height:60px;font-size:20px">${esc(initials(S.perfil.nombre))}</span><div><h1 style="margin:0;font-size:24px;letter-spacing:-.04em">${esc(S.perfil.nombre || 'Sin nombre')}</h1><p class="small muted" style="margin:2px 0 0">${esc(S.user.email)}</p></div></div>
     <div class="panel row between"><div><p class="label" style="margin:0">Tu rutina</p><b style="font-size:20px;text-transform:uppercase">${esc(grupoName(S.perfil.grupo_id))}</b></div><a class="btn small ghost" href="#grupo">Cambiar</a></div>
     <a class="panel row between" href="#progreso" style="text-decoration:none;color:var(--ink);border-color:var(--line2)"><div><p class="label" style="margin:0">Mi progreso</p><b style="font-size:17px">Ver cómo vienen tus pesos</b></div><svg viewBox="0 0 48 28" width="48" height="28" aria-hidden="true"><polyline points="2,24 14,18 26,20 38,9 46,4" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="46" cy="4" r="3" fill="var(--accent)"/></svg></a>
+    <a class="panel row between" href="#videos" style="flex-wrap:nowrap;text-decoration:none;color:var(--ink);border-color:var(--line2)"><div><p class="label" style="margin:0">Videos de ejercicios</p><b style="font-size:17px">${['pf', 'admin'].includes(S.perfil.rol) ? 'Subí videos para los jugadores' : 'Mirá cómo se hace cada ejercicio'}</b></div><span class="avatar" style="width:40px;height:40px;background:var(--fill);color:#fff;font-size:14px;padding-left:2px" aria-hidden="true">▶</span></a>
     <section class="panel"><h2 style="margin:0;font-size:18px">Mis máximos</h2><p class="small muted" style="margin:3px 0 8px">Tu mejor repetición (1RM). Con esto se calculan los kilos de cada ejercicio.</p>
       ${keys.size ? [...keys.entries()].map(([k, n]) => `<div class="list-row"><span>${esc(n)}</span><span class="load" style="margin:0">${S.maximos[k] ? kgFmt(S.maximos[k]) + ' kg ' : ''}<button class="linkbtn${S.maximos[k] ? '' : ' red'}" data-act="max" data-key="${esc(k)}" data-name="${esc(n)}">${S.maximos[k] ? 'cambiar' : 'cargar'}</button></span></div>`).join('') : '<p class="small muted">Cuando tu plan tenga ejercicios con %, aparecen acá.</p>'}
       <div class="row" style="margin-top:10px"><label class="small muted" for="paso">Redondear kilos a</label><select id="paso" class="input" style="width:auto;min-height:40px">${[0.5, 1, 2, 2.5].map((v) => `<option value="${v}"${v === paso ? ' selected' : ''}>${String(v).replace('.', ',')} kg</option>`).join('')}</select></div>
@@ -1212,6 +1224,121 @@ async function renderPerfil() {
     if (error) return fail(error);
     e.target.reset(); toast('Contraseña cambiada ✓');
   };
+}
+
+// ===================== Videos de ejercicios =====================
+// Los PF suben videos (bucket "videos" de Supabase Storage, máx. 50 MB) o pegan un link (YouTube, Drive…).
+// Cada video es una fila de la tabla ejercicios (nombre, categoria, video_url, como_hacerlo): leen todos, editan solo PF/admin.
+const VID_MAX_MB = 50;
+async function loadVideos(force) {
+  if (S.videos && !force) return S.videos;
+  try {
+    const { data, error } = await db.from('ejercicios').select('*').not('video_url', 'is', null).order('nombre');
+    if (error) throw error;
+    S.videos = data || []; LS.set('videos-cache', S.videos);
+  } catch (e) { S.videos = S.videos || LS.get('videos-cache', []); }
+  return S.videos;
+}
+const videoFor = (name) => (S.videos || []).find((v) => catalogKey(v.nombre) === catalogKey(name));
+function ytId(url) {
+  const m = String(url).match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/);
+  return m ? m[1] : null;
+}
+const isStorageVideo = (url) => String(url).startsWith(SUPABASE_URL + '/storage/v1/object/public/videos/');
+function videoPlayer(v) {
+  const yt = ytId(v.video_url);
+  if (yt) return `<div class="vid-frame"><iframe src="https://www.youtube-nocookie.com/embed/${yt}" title="${esc(v.nombre)}" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe></div>`;
+  if (isStorageVideo(v.video_url) || /\.(mp4|mov|webm|m4v)(\?|$)/i.test(v.video_url)) return `<video class="vid" src="${esc(v.video_url)}" controls playsinline preload="metadata"></video>`;
+  return `<a class="btn small ghost" href="${esc(v.video_url)}" target="_blank" rel="noopener">Abrir video ↗</a>`;
+}
+async function renderVideos() {
+  const token = ++renderToken;
+  const pf = ['pf', 'admin'].includes(S.perfil.rol);
+  $('#app').innerHTML = `<div class="wrap"><div class="loading">Cargando videos…</div></div>`;
+  await loadVideos(true);
+  if (token !== renderToken) return;
+  const openId = Number(view().split('/')[1]) || null;
+  let q = '', cat = 'Todos', adding = false, busy = false;
+  const back = isPF() ? '<a href="#pf">Volver a la vista PF</a>' : '<a href="#perfil">Volver al perfil</a>';
+  const draw = () => {
+    const vids = S.videos;
+    const cats = [...new Set(vids.map((v) => v.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const list = vids.filter((v) => (cat === 'Todos' || v.categoria === cat) && (!q || catalogKey(v.nombre + ' ' + (v.categoria || '')).includes(catalogKey(q))));
+    const groups = new Map(); for (const v of list) { const g = v.categoria || 'Otros'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(v); }
+    const form = `<form id="f-vid" class="panel stack" style="gap:12px">
+        <h2 style="margin:0;font-size:18px">Nuevo video</h2>
+        <label class="field">Ejercicio<input name="nombre" required maxlength="120" placeholder="Ej.: Sentadilla búlgara" autocomplete="off"></label>
+        <label class="field">Categoría<input name="categoria" list="vid-cats" maxlength="60" placeholder="Ej.: Piernas, Core, Movilidad" autocomplete="off"><datalist id="vid-cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
+        <label class="field">Video (hasta ${VID_MAX_MB} MB)<input type="file" name="file" accept="video/*"></label>
+        <label class="field">o link de YouTube<input name="url" type="url" placeholder="https://youtu.be/…" autocomplete="off"></label>
+        <label class="field">Cómo hacerlo (opcional)<textarea name="como" maxlength="600" placeholder="Claves técnicas, errores comunes…"></textarea></label>
+        <p class="small muted" style="margin:0">Grabá en 720p y cortito (30 a 60 segundos) para que pese poco y cargue rápido en el gimnasio. Si el nombre es igual al del plan, al jugador le aparece el video en ese ejercicio.</p>
+        <div class="msg err" id="vid-err" hidden></div>
+        <div class="row"><button class="btn small" type="submit"${busy ? ' disabled' : ''}>${busy ? 'Subiendo…' : 'Guardar video'}</button><button class="btn small ghost" type="button" id="vid-cancel">Cancelar</button></div>
+      </form>`;
+    $('#app').innerHTML = `<div class="wrap stack">
+      <div class="top"><span class="brand">${FOX}CBMM</span>${back}</div>
+      <div><p class="eyebrow">${pf ? 'Para los jugadores' : 'Técnica'}</p><h1 class="h1">Videos de<br>ejercicios</h1><p class="small muted" style="margin:0">${pf ? 'Subí videos de cómo se hace cada ejercicio. Los ven todos los jugadores desde su perfil.' : 'Cómo se hace cada ejercicio, cargado por los PF.'}</p></div>
+      ${pf ? (adding ? form : '<button class="btn" id="vid-add">Subir un video</button>') : ''}
+      ${vids.length ? `<input class="input" type="search" id="vid-q" placeholder="Buscar ejercicio" value="${esc(q)}" aria-label="Buscar ejercicio">
+        ${cats.length > 1 ? `<div class="row" style="gap:6px">${['Todos', ...cats].map((c) => `<button class="opt" style="padding:6px 12px" data-cat="${esc(c)}" aria-pressed="${c === cat}">${esc(c)}</button>`).join('')}</div>` : ''}
+        <div id="vid-list">${list.length ? [...groups.entries()].map(([g, vs]) => `<p class="group-label">${esc(g)}</p>${vs.map((v) => `<details class="card vidcard" data-id="${v.id}"${v.id === openId ? ' open' : ''}>
+            <summary><span class="play" aria-hidden="true">▶</span><span style="flex:1;min-width:0"><h3>${esc(v.nombre)}</h3>${v.como_hacerlo ? `<p class="target">${esc(v.como_hacerlo.split('\n')[0].slice(0, 80))}</p>` : ''}</span></summary>
+            <div class="vid-body" data-body="${v.id}"></div>
+          </details>`).join('')}`).join('') : '<p class="small muted">No hay videos con esa búsqueda.</p>'}</div>`
+        : `<div class="panel"><p class="small muted" style="margin:0">${pf ? 'Todavía no subiste videos.' : 'Los PF todavía no subieron videos.'}</p></div>`}
+    </div>`;
+    const fill = (d) => {
+      const v = S.videos.find((x) => x.id === Number(d.dataset.id)); const body = d.querySelector('.vid-body');
+      if (d.open && !body.innerHTML) body.innerHTML = `${videoPlayer(v)}${v.como_hacerlo ? `<p class="small" style="white-space:pre-wrap;margin:10px 0 0">${esc(v.como_hacerlo)}</p>` : ''}${pf ? `<div class="row" style="margin-top:6px"><button class="linkbtn red" data-del="${v.id}">Borrar video</button></div>` : ''}`;
+      if (!d.open) { body.querySelectorAll('video').forEach((x) => x.pause()); body.querySelectorAll('iframe').forEach((x) => { body.innerHTML = ''; }); }
+    };
+    document.querySelectorAll('details.vidcard').forEach((d) => { fill(d); d.addEventListener('toggle', () => fill(d)); });
+    if (openId) document.querySelector(`details.vidcard[data-id="${openId}"]`)?.scrollIntoView({ block: 'start' });
+    const qi = $('#vid-q'); if (qi) qi.oninput = () => { q = qi.value; const pos = qi.selectionStart; draw(); const n = $('#vid-q'); n.focus(); n.setSelectionRange(pos, pos); };
+    document.querySelectorAll('[data-cat]').forEach((b) => b.onclick = () => { cat = b.dataset.cat; draw(); });
+    if ($('#vid-add')) $('#vid-add').onclick = () => { adding = true; draw(); $('#f-vid [name=nombre]').focus(); };
+    if ($('#vid-cancel')) $('#vid-cancel').onclick = () => { adding = false; draw(); };
+    document.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
+      const v = S.videos.find((x) => x.id === Number(b.dataset.del));
+      if (!confirm(`¿Borrar el video de "${v.nombre}"? Los jugadores dejan de verlo.`)) return;
+      const { error } = await db.from('ejercicios').delete().eq('id', v.id);
+      if (error) return fail(error);
+      if (isStorageVideo(v.video_url)) await db.storage.from('videos').remove([decodeURIComponent(v.video_url.split('/public/videos/')[1])]);
+      S.videos = S.videos.filter((x) => x.id !== v.id); LS.set('videos-cache', S.videos); toast('Video borrado'); draw();
+    });
+    const f = $('#f-vid');
+    if (f) f.onsubmit = async (e) => {
+      e.preventDefault(); if (busy) return;
+      const fd = new FormData(f), file = fd.get('file'), url = String(fd.get('url') || '').trim();
+      const err = (m) => { const x = $('#vid-err'); x.textContent = m; x.hidden = false; };
+      const vals = { nombre: String(fd.get('nombre')).trim(), categoria: String(fd.get('categoria') || '').trim() || null, como_hacerlo: String(fd.get('como') || '').trim() || null };
+      const hasFile = file && file.size > 0;
+      if (!hasFile && !url) return err('Elegí un video o pegá un link.');
+      if (hasFile && file.size > VID_MAX_MB * 1024 * 1024) return err(`El video pesa ${Math.round(file.size / 1048576)} MB y el máximo es ${VID_MAX_MB} MB. Grabalo en 720p o más corto, o subilo a YouTube y pegá el link.`);
+      if (!hasFile && !/^https?:\/\//i.test(url)) return err('El link tiene que empezar con https://');
+      busy = true; const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = hasFile ? 'Subiendo… no cierres la app' : 'Guardando…';
+      let path = null;
+      try {
+        if (hasFile) {
+          const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+          path = `${Date.now()}-${catalogKey(vals.nombre).replace(/ /g, '-').slice(0, 40) || 'video'}.${ext}`;
+          const { error } = await db.storage.from('videos').upload(path, file, { contentType: file.type || 'video/mp4', upsert: false });
+          if (error) throw error;
+          vals.video_url = db.storage.from('videos').getPublicUrl(path).data.publicUrl;
+        } else vals.video_url = url;
+        const { data, error } = await db.from('ejercicios').insert(vals).select().single();
+        if (error) throw error;
+        S.videos = [...S.videos, data].sort((a, b) => a.nombre.localeCompare(b.nombre)); LS.set('videos-cache', S.videos);
+        busy = false; adding = false; toast('Video guardado ✓'); draw();
+      } catch (ex) {
+        if (path) await db.storage.from('videos').remove([path]);
+        busy = false; btn.disabled = false; btn.textContent = 'Guardar video';
+        err('No se pudo guardar: ' + (ex?.message || 'probá de nuevo') + (/row-level|policy|bucket/i.test(ex?.message || '') ? ' (falta habilitar los videos en Supabase)' : ''));
+      }
+    };
+  };
+  draw();
 }
 
 // ===================== Mi progreso =====================
@@ -1328,6 +1455,7 @@ function pfShell(v, body) {
   $('#app').innerHTML = `<div class="pf-layout">
     <nav class="side" aria-label="Secciones"><div class="brand">${FOX}CBMM<span class="badge" style="margin-left:auto">${S.perfil.rol === 'admin' ? 'ADMIN' : 'PF'}</span></div>
       ${PF_TABS.map(([h, n]) => `<a href="#${h}"${v === h ? ' aria-current="page"' : ''}>${n}${h === 'pf-comentarios' && pfUnread ? `<span class="count">${pfUnread}</span>` : ''}</a>`).join('')}
+      <a href="#videos">Videos de ejercicios</a>
       <a href="#" data-act="as-player">Ver como jugador</a>
       <a href="#" id="pf-logout">Cerrar sesión</a>
     </nav>
