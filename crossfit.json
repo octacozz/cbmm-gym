@@ -1,0 +1,114 @@
+{
+  "titulo": "CrossFit post temporada",
+  "archivo": "POST RUTINAS CROSSFIT.xlsx",
+  "sesiones": [
+    {
+      "fecha": "2026-11-10",
+      "bloques": [
+        { "titulo": "Core", "detalle": "15\" de trabajo × 5\" de pausa · 2 vueltas", "ejercicios": [
+          { "nombre": "Plancha lejos" },
+          { "nombre": "Plancha frontal a plancha lateral" },
+          { "nombre": "Hollow isométrico" }
+        ] },
+        { "titulo": "Core con peso", "detalle": "20\" × 1", "ejercicios": [
+          { "nombre": "Toco punta con carga" },
+          { "nombre": "Plancha lateral dinámica", "dosis": "carga en la cadera" },
+          { "nombre": "Plancha alta, subo y bajo disco (escalera)" }
+        ] },
+        { "titulo": "AMRAP", "detalle": "5´ · la mayor cantidad de vueltas", "ejercicios": [
+          { "nombre": "Push press + bound laterales", "dosis": "6 + 4/4" },
+          { "nombre": "Plancha con carga pesada + remo Pendlay", "dosis": "15\" + 6" },
+          { "nombre": "Snatch split con mancuerna + burpee y broad jump", "dosis": "3/3 + 5" },
+          { "nombre": "Vitalizaciones con disco + vuelos laterales", "dosis": "8 + 10" }
+        ] },
+        { "titulo": "Campo", "detalle": "EMOM: arrancás cada 1´ · 6´", "ejercicios": [
+          { "nombre": "Suicidios con pecho a tierra en 20 m", "dosis": "3 repeticiones completas" }
+        ] }
+      ]
+    },
+    {
+      "fecha": "2026-11-12",
+      "bloques": [
+        { "titulo": "Core isométrico", "detalle": "15\" × 5\" · 2 vueltas · 5´", "ejercicios": [
+          { "nombre": "Plancha en 2 apoyos" },
+          { "nombre": "Plancha frontal a plancha lateral" },
+          { "nombre": "Hollow isométrico" }
+        ] },
+        { "titulo": "Core con compañero", "detalle": "En tríos · 15´", "ejercicios": [
+          { "nombre": "Granjero resistido 20 m", "dosis": "3´ × 1´" },
+          { "nombre": "Plancha extrema + burpee del compañero", "dosis": "6" },
+          { "nombre": "Caminata de oso cargando al compañero 12 m" },
+          { "nombre": "Bisagras con carga + granjero overhead 20 m", "dosis": "vuelta al trote" }
+        ] },
+        { "titulo": "Hyrox dúo", "detalle": "Cada 5´ · 25´ en total", "ejercicios": [
+          { "nombre": "Snatch split con mancuerna + suicidio 20 m", "dosis": "3/3" },
+          { "nombre": "Devil press + suicidio 20 m", "dosis": "4/4" },
+          { "nombre": "Remo renegado + suicidio 20 m", "dosis": "5/5" },
+          { "nombre": "Sentadilla con remo al mentón + suicidio 20 m", "dosis": "8" }
+        ] }
+      ]
+    },
+    {
+      "fecha": "2026-11-17",
+      "bloques": [
+        { "titulo": "Core", "detalle": "15\" × 10\" · 2 vueltas · 5´", "ejercicios": [
+          { "nombre": "Construcciones simultáneas" },
+          { "nombre": "Plancha lateral con snatch" },
+          { "nombre": "Hollow dinámico" },
+          { "nombre": "Remo en bird dog isométrico" }
+        ] },
+        { "titulo": "Crunch", "detalle": "20 × 10 · 2 vueltas · 5´", "ejercicios": [
+          { "nombre": "Bisagras con carga" },
+          { "nombre": "Twist" },
+          { "nombre": "Me agrupo y me extiendo" },
+          { "nombre": "Escaladores" }
+        ] },
+        { "titulo": "AMRAP", "detalle": "3 bloques de 5´ · 20´ en total", "ejercicios": [
+          { "nombre": "Tirón de clean + burpee + sprint 20 m", "dosis": "5 + 5 + 1" },
+          { "nombre": "Clean squat + broad jump + cambio de dirección 15 m", "dosis": "3 + 3 + 1" },
+          { "nombre": "Clean and jerk + burpee broad jump + cambio de dirección 12 m", "dosis": "2 + 3 + 3" }
+        ] },
+        { "titulo": "Campo", "detalle": "6´", "ejercicios": [
+          { "nombre": "3/4 de velocidad 30 m + caminata 15 m", "dosis": "45 m" }
+        ] }
+      ]
+    },
+    {
+      "fecha": "2026-11-19",
+      "bloques": [
+        { "titulo": "Core isométrico", "detalle": "5´", "ejercicios": [
+          { "nombre": "Construcciones lentas" },
+          { "nombre": "Lateral estrella alta" },
+          { "nombre": "Hollow" }
+        ] },
+        { "titulo": "CrossFit", "detalle": "Estaciones de 6´ · 35´ en total", "ejercicios": [
+          { "nombre": "Snatch arrodillado + estocadas", "dosis": "5 + 20 pasos" },
+          { "nombre": "Empuje de trineo 20 m + burpee broad jump", "dosis": "5" },
+          { "nombre": "Flexiones espartanas + rumano con rebote", "dosis": "5/5 + 10" },
+          { "nombre": "Burpee over bar + sebra", "dosis": "3/3 + 10-15-20" }
+        ] }
+      ]
+    },
+    {
+      "fecha": "2026-11-24",
+      "bloques": [
+        { "titulo": "Core con disco", "detalle": "15\" × 5\" · 3 vueltas", "ejercicios": [
+          { "nombre": "Bicho muerto simultáneo" },
+          { "nombre": "Extensiones abdominales" },
+          { "nombre": "Plancha pliométrica, mano en el disco" },
+          { "nombre": "Plancha lateral con disco en la cadera, dinámica" }
+        ] },
+        { "titulo": "Activación CMJ", "detalle": "2 vueltas · 15´ con el core", "ejercicios": [
+          { "nombre": "Drop a 2 piernas", "dosis": "10" },
+          { "nombre": "Pogos cortos + pogo largo" },
+          { "nombre": "Bound laterales" },
+          { "nombre": "Broad jump + salto vertical" }
+        ] },
+        { "titulo": "CMJ", "detalle": "12´", "ejercicios": [
+          { "nombre": "Plataforma" }
+        ] },
+        { "titulo": "HIIT", "detalle": "15´", "ejercicios": [] }
+      ]
+    }
+  ]
+}
