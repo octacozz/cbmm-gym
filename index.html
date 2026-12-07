@@ -25,7 +25,7 @@ a{color:var(--accent)}
 .top .brand{display:flex;align-items:center;gap:8px}
 .top .brand svg{width:22px;height:26px}
 .top a,.top button.link{letter-spacing:.02em;font-size:12px;font-weight:700;color:var(--ink);text-decoration:none;background:none;border:0;padding:6px 0;display:flex;align-items:center;gap:8px}
-.avatar{width:30px;height:30px;border-radius:50%;background:var(--fill);display:grid;place-items:center;font-size:11px;font-weight:900;letter-spacing:0;color:#fff;flex:none}
+.avatar{position:relative;overflow:hidden;width:30px;height:30px;border-radius:50%;background:var(--fill);display:grid;place-items:center;font-size:11px;font-weight:900;letter-spacing:0;color:#fff;flex:none}
 .badge{padding:3px 8px;border-radius:6px;background:var(--ink);color:var(--bg);font-size:10px;letter-spacing:.1em}
 .hero{position:relative;overflow:hidden;isolation:isolate;background:linear-gradient(135deg,#17264b,#0f1a33);border:1px solid var(--line);border-radius:20px;padding:22px 20px}
 .hero svg{position:absolute;z-index:-1;right:-6px;top:50%;transform:translateY(-50%);height:130%;width:auto;color:var(--accent);opacity:.24}
@@ -203,6 +203,12 @@ body:has(.asp) .wrap{padding-top:calc(58px + env(safe-area-inset-top))}
 .pf-tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .more a,.more button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;padding:0 4px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font-size:16px;font-weight:700;text-decoration:none;text-align:left}
 .more a::after{content:"›";color:var(--faint);font-size:22px}
+.avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--panel)}
+.foto{position:relative;flex:none}
+.foto label{position:absolute;right:-4px;bottom:-4px;width:28px;height:28px;border-radius:50%;background:var(--fill);border:2px solid var(--bg);display:grid;place-items:center;cursor:pointer}
+.foto label svg{width:14px;height:14px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.foto input{position:absolute;width:1px;height:1px;opacity:0}
+.foto label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 .net{position:fixed;top:0;left:0;right:0;z-index:30;background:var(--warn);color:#0a1122;font-weight:700;font-size:13px;text-align:center;padding:calc(6px + env(safe-area-inset-top)) 16px 6px}
 .overlay{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:20px;background:rgba(5,10,22,.82);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:fade .2s ease-out}
 .sheet{position:relative;width:100%;max-width:420px;max-height:calc(100dvh - 40px);overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:22px;padding:24px 20px 20px;display:flex;flex-direction:column;gap:14px;animation:pop .28s cubic-bezier(.2,.9,.3,1.2)}
@@ -510,6 +516,26 @@ const $ = (s) => document.querySelector(s);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const kgFmt = (n) => (Math.round(n * 100) / 100).toString().replace('.', ',');
 const initials = (n) => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+// ---------- Foto de perfil ----------
+// Bucket público "avatares" de Supabase: un archivo por persona, <id>.jpg. Cada uno solo puede subir o borrar la suya.
+// Si no hay foto, la imagen falla al cargar y quedan las iniciales.
+const fotoUrl = (id) => `${SUPABASE_URL}/storage/v1/object/public/avatares/${id}.jpg?v=${id === S.user?.id ? LS.get('foto-v', 0) : Math.floor(Date.now() / 3600000)}`;
+const avatarHTML = (id, nombre, style = '') => `<span class="avatar" style="${style}" aria-hidden="true"><img src="${fotoUrl(id)}" alt="" loading="lazy" onerror="this.remove()">${esc(initials(nombre))}</span>`;
+// Achica y recorta la foto a un cuadrado de 400 px en JPG, así sube rápido y pesa poco
+function squareJpeg(file, size = 400) {
+  return new Promise((ok, ko) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement('canvas');
+      c.width = c.height = size;
+      c.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      c.toBlob((b) => (b ? ok(b) : ko(new Error('No se pudo leer la foto'))), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); ko(new Error('No se pudo leer la foto')); };
+    img.src = url;
+  });
+}
 const FOX = '<svg viewBox="0 0 2835 3415" aria-hidden="true"><use href="#fox"/></svg>';
 const todayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const fmtDate = (s) => s ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? s + 'T00:00:00' : s).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' }) : '—';
@@ -555,7 +581,7 @@ function tabBar(cur) {
   setTimeout(refreshUnread, 0);
   const asp = ['pf', 'admin'].includes(S.perfil.rol) ? '<div class="asp" role="status"><span>Estás viendo como jugador</span><button type="button" data-act="back-pf">Volver a PF</button></div>' : '';
   const n = S.unreadPF || 0;
-  const tabs = [['entreno', 'Entrenar', TAB_ICON.entreno], ['videos', 'Videos', TAB_ICON.videos], ['progreso', 'Progreso', TAB_ICON.progreso], ['perfil', 'Perfil', `<span class="avatar" aria-hidden="true">${esc(initials(S.perfil.nombre))}</span>`]];
+  const tabs = [['entreno', 'Entrenar', TAB_ICON.entreno], ['videos', 'Videos', TAB_ICON.videos], ['progreso', 'Progreso', TAB_ICON.progreso], ['perfil', 'Perfil', avatarHTML(S.user.id, S.perfil.nombre)]];
   return `${asp}<nav class="tabbar" aria-label="Secciones">${tabs.map(([h, name, ic]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic}${name}${h === 'perfil' ? `<span class="tab-dot" id="tab-dot"${n ? '' : ' hidden'} aria-label="${n} mensaje${n === 1 ? '' : 's'} nuevo${n === 1 ? '' : 's'} del PF">${n > 9 ? '9+' : n}</span>` : ''}</a>`).join('')}</nav>`;
 }
 // Mensajes nuevos del PF: los que llegaron después de la última vez que el jugador abrió el Perfil (se guarda en el celular)
@@ -1384,7 +1410,7 @@ async function renderPerfil() {
   if (!isPF()) { const last = (com || []).reduce((m, c) => (c.creado_en > m ? c.creado_en : m), seen || ''); if (last) LS.set(seenKey(), last); S.unreadPF = 0; unreadAt = Date.now(); }
   $('#app').innerHTML = `<div class="wrap stack">
     <div class="top"><span class="brand">${FOX}CBMM</span>${isPF() ? '<a href="#pf">Volver a la vista PF</a>' : ''}</div>
-    <div class="row" style="gap:14px"><span class="avatar" style="width:60px;height:60px;font-size:20px">${esc(initials(S.perfil.nombre))}</span><div><h1 style="margin:0;font-size:24px;letter-spacing:-.04em">${esc(S.perfil.nombre || 'Sin nombre')}</h1><p class="small muted" style="margin:2px 0 0">${esc(S.user.email)}</p></div></div>
+    <div class="row" style="gap:16px;flex-wrap:nowrap"><span class="foto">${avatarHTML(S.user.id, S.perfil.nombre, 'width:64px;height:64px;font-size:20px')}<label title="Cambiar foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><input type="file" id="foto-in" accept="image/*" aria-label="Elegir foto de perfil"></label></span><div><h1 style="margin:0;font-size:24px;letter-spacing:-.04em">${esc(S.perfil.nombre || 'Sin nombre')}</h1><p class="small muted" style="margin:2px 0 0">${esc(S.user.email)}</p><p class="small" style="margin:4px 0 0"><label for="foto-in" class="linkbtn red" style="cursor:pointer">Cambiar foto</label><button class="linkbtn" id="foto-del" style="margin-left:12px;color:var(--muted)" hidden>Sacar foto</button></p></div></div>
     ${isPF() ? `<a class="panel row between" href="#progreso" style="text-decoration:none;color:var(--ink);border-color:var(--line2)"><div><p class="label" style="margin:0">Mi progreso</p><b style="font-size:17px">Ver cómo vienen tus pesos</b></div><svg viewBox="0 0 48 28" width="48" height="28" aria-hidden="true"><polyline points="2,24 14,18 26,20 38,9 46,4" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="46" cy="4" r="3" fill="var(--accent)"/></svg></a>
     <a class="panel row between" href="#videos" style="flex-wrap:nowrap;text-decoration:none;color:var(--ink);border-color:var(--line2)"><div><p class="label" style="margin:0">Videos de ejercicios</p><b style="font-size:17px">Subí videos para los jugadores</b></div><span class="avatar" style="width:40px;height:40px;background:var(--fill);color:#fff;font-size:14px;padding-left:2px" aria-hidden="true">▶</span></a>` : ''}
     <section class="panel"><h2 style="margin:0 0 6px;font-size:18px">Mensajes con el PF</h2>
@@ -1404,6 +1430,25 @@ async function renderPerfil() {
   </div>${tabBar('perfil')}`;
   $('#paso').onchange = (e) => { LS.set('paso', Number(e.target.value)); toast('Listo'); };
   document.querySelector('details.cuenta').ontoggle = (e) => LS.set('cuenta-abierta', e.target.open);
+  // Foto de perfil: "Sacar foto" aparece solo si hay una
+  const fotoImg = document.querySelector('.foto img');
+  const showDel = () => { $('#foto-del').hidden = !(fotoImg && fotoImg.isConnected && fotoImg.complete && fotoImg.naturalWidth); };
+  fotoImg?.addEventListener('load', showDel); showDel();
+  $('#foto-in').onchange = async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      toast('Subiendo foto…');
+      const blob = await squareJpeg(file);
+      const { error } = await db.storage.from('avatares').upload(S.user.id + '.jpg', blob, { upsert: true, contentType: 'image/jpeg', cacheControl: '60' });
+      if (error) throw error;
+      LS.set('foto-v', Date.now()); toast('Foto actualizada ✓'); renderPerfil();
+    } catch (err) { fail(err); }
+  };
+  $('#foto-del').onclick = async () => {
+    const { error } = await db.storage.from('avatares').remove([S.user.id + '.jpg']);
+    if (error) return fail(error);
+    LS.set('foto-v', Date.now()); toast('Foto sacada'); renderPerfil();
+  };
   $('#logout').onclick = () => db.auth.signOut();
   $('#f-pass').onsubmit = async (e) => {
     e.preventDefault();
@@ -1778,7 +1823,7 @@ function pfJugadores(D) {
       const [{ data: mx }, { data: ss }] = await Promise.all([db.from('maximos').select('*').eq('jugador_id', sel).order('ejercicio'), db.from('sesiones').select('*').eq('jugador_id', sel).order('empezada', { ascending: false }).limit(8)]);
       await learnPlans((ss || []).map((x) => x.plan_id));
       const labels = ['Muy fácil', 'Fácil', 'Justo', 'Duro', 'Al límite'];
-      detail = `<div class="row" style="gap:12px"><span class="avatar" style="width:48px;height:48px;font-size:16px;background:var(--line)">${esc(initials(p.nombre))}</span><div><h2 style="margin:0;font-size:20px">${esc(p.nombre || 'Sin nombre')}</h2><p class="small muted" style="margin:0">${esc(grupoName(p.grupo_id))} · último entreno ${ago(last[p.id]?.empezada)}</p></div></div>
+      detail = `<div class="row" style="gap:12px">${avatarHTML(p.id, p.nombre, 'width:48px;height:48px;font-size:16px;background:var(--line)')}<div><h2 style="margin:0;font-size:20px">${esc(p.nombre || 'Sin nombre')}</h2><p class="small muted" style="margin:0">${esc(grupoName(p.grupo_id))} · último entreno ${ago(last[p.id]?.empezada)}</p></div></div>
         <div><p class="label">Grupo</p><div class="grid">${S.grupos.map((g) => `<button class="opt" data-move="${g.id}" aria-pressed="${p.grupo_id === g.id}">${esc(g.nombre)}</button>`).join('')}</div></div>
         ${S.perfil.rol === 'admin' && p.id !== S.user.id ? `<div><p class="label">Rol</p><div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">${['jugador', 'pf', 'admin'].map((r) => `<button class="opt" data-role="${r}" aria-pressed="${p.rol === r}">${r === 'pf' ? 'PF' : r[0].toUpperCase() + r.slice(1)}</button>`).join('')}</div></div>` : ''}
         ${(S.perfil.rol === 'admin' || p.rol === 'jugador') && p.id !== S.user.id ? `<div><p class="label">Contraseña</p><button class="btn small ghost" id="temp-pass">Generar contraseña temporal</button><div id="temp-out"></div></div>` : ''}
@@ -2129,7 +2174,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 // ---------- Aviso de versión nueva ----------
 // Cada vez que se publica un cambio: subir APP_VERSION acá y el mismo número en version.json
 // (primero este archivo, después version.json).
-const APP_VERSION = 16;
+const APP_VERSION = 17;
 async function checkVersion() {
   if (!navigator.onLine || document.querySelector('.overlay.update')) return;
   try {
