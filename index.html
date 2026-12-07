@@ -147,6 +147,22 @@ details.vidcard[open] summary .target{display:none}
 .vid-link{display:inline-flex;align-items:center;gap:5px;margin-top:5px;font-size:13px;font-weight:750;text-decoration:none}
 .drop b{font-size:17px}
 .toast{position:fixed;left:50%;bottom:max(90px,calc(env(safe-area-inset-bottom) + 80px));transform:translateX(-50%);z-index:20;background:var(--ink);color:var(--bg);font-weight:700;font-size:14px;padding:10px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.4);max-width:calc(100% - 32px)}
+/* Barra de abajo del jugador: Entrenar, Videos, Progreso, Perfil */
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:15;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:rgba(12,20,40,.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-top:1px solid var(--line2);padding:4px max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}
+.tabbar a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;color:var(--faint);text-decoration:none;font-size:11px;font-weight:750;letter-spacing:.01em}
+.tabbar a[aria-current="page"]{color:var(--ink)}
+.tabbar a[aria-current="page"] svg{color:var(--accent)}
+.tabbar svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tabbar .avatar{width:26px;height:26px;font-size:10px}
+.tabbar a[aria-current="page"] .avatar{box-shadow:0 0 0 2px var(--ink)}
+.tab-dot{position:absolute;top:3px;left:calc(50% + 7px);min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--accent);color:#fff;font-size:10px;font-weight:900;display:grid;place-items:center;border:2px solid #0c1428}
+body:has(.tabbar) .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+body:has(.tabbar) .timer{bottom:calc(60px + env(safe-area-inset-bottom));padding-bottom:10px}
+.top.sticky{position:sticky;top:0;z-index:4;background:var(--bg);margin:-8px -16px 6px;padding:8px 16px}
+.top.sticky~* .vidcard,.top.sticky~* details{scroll-margin-top:60px}
+.top .back{color:var(--ink);font-size:13px;letter-spacing:0;font-weight:750;background:none;border:0;padding:8px 4px 8px 0;display:flex;align-items:center;gap:4px;cursor:pointer}
+.top .back::before{content:"‹";font-size:24px;line-height:.8;color:var(--accent);font-weight:600}
+.bubble .new{display:inline-block;margin-left:6px;padding:0 6px;border-radius:6px;background:#fff;color:var(--fill);font-size:10px;font-weight:900;letter-spacing:.04em}
 .net{position:fixed;top:0;left:0;right:0;z-index:30;background:var(--warn);color:#0a1122;font-weight:700;font-size:13px;text-align:center;padding:calc(6px + env(safe-area-inset-top)) 16px 6px}
 .overlay{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:20px;background:rgba(5,10,22,.82);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:fade .2s ease-out}
 .sheet{position:relative;width:100%;max-width:420px;max-height:calc(100dvh - 40px);overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:22px;padding:24px 20px 20px;display:flex;flex-direction:column;gap:14px;animation:pop .28s cubic-bezier(.2,.9,.3,1.2)}
@@ -481,6 +497,45 @@ const isPF = () => S.perfil && ['pf', 'admin'].includes(S.perfil.rol) && !S.asPl
 function go(view) { if (location.hash !== '#' + view) location.hash = view; else render(); }
 window.addEventListener('hashchange', render);
 function view() { return (location.hash || '#').slice(1); }
+// "‹ Atrás": vuelve a la pantalla anterior de la app; si se entró directo con el link, va a la de respaldo
+let navDepth = 0;
+window.addEventListener('hashchange', () => { navDepth++; });
+function backBtn(text, fallback) { return `<button type="button" class="back" data-back="${fallback}">${esc(text)}</button>`; }
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-back]'); if (!b) return; if (navDepth > 0) { navDepth -= 2; history.back(); } else go(b.dataset.back); });
+
+// ---------- Barra de abajo del jugador ----------
+// Entrenar · Videos · Progreso · Perfil, siempre a un toque. El PF (fuera de "Ver como jugador") usa su menú.
+const TAB_ICON = {
+  entreno: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg>',
+  videos: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg>',
+  progreso: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>'
+};
+function tabBar(cur) {
+  if (isPF()) return '';
+  setTimeout(refreshUnread, 0);
+  const n = S.unreadPF || 0;
+  const tabs = [['entreno', 'Entrenar', TAB_ICON.entreno], ['videos', 'Videos', TAB_ICON.videos], ['progreso', 'Progreso', TAB_ICON.progreso], ['perfil', 'Perfil', `<span class="avatar" aria-hidden="true">${esc(initials(S.perfil.nombre))}</span>`]];
+  return `<nav class="tabbar" aria-label="Secciones">${tabs.map(([h, name, ic]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic}${name}${h === 'perfil' ? `<span class="tab-dot" id="tab-dot"${n ? '' : ' hidden'} aria-label="${n} mensaje${n === 1 ? '' : 's'} nuevo${n === 1 ? '' : 's'} del PF">${n > 9 ? '9+' : n}</span>` : ''}</a>`).join('')}</nav>`;
+}
+// Mensajes nuevos del PF: los que llegaron después de la última vez que el jugador abrió el Perfil (se guarda en el celular)
+let unreadAt = 0;
+const seenKey = () => 'msgs-vistos-' + S.user.id;
+async function refreshUnread(force) {
+  if (!S.user || isPF()) return;
+  if (force || Date.now() - unreadAt > 30000) {
+    unreadAt = Date.now();
+    try {
+      let q = db.from('comentarios').select('id').eq('jugador_id', S.user.id).neq('autor_id', S.user.id);
+      const seen = LS.get(seenKey(), null);
+      if (seen) q = q.gt('creado_en', seen);
+      const { data, error } = await q;
+      if (error) throw error;
+      S.unreadPF = (data || []).length;
+    } catch {}
+  }
+  const d = document.getElementById('tab-dot');
+  if (d) { const n = S.unreadPF || 0; d.hidden = !n; d.textContent = n > 9 ? '9+' : n; d.setAttribute('aria-label', `${n} mensaje${n === 1 ? '' : 's'} nuevo${n === 1 ? '' : 's'} del PF`); }
+}
 
 async function boot() {
   const { data } = await db.auth.getSession();
@@ -654,7 +709,7 @@ async function renderWeekPick() {
       </div>
       <button class="btn" id="go">Empezar</button>
       <a href="#grupo" class="small" style="text-align:center;color:var(--muted);font-weight:700">Cambiar de grupo</a>
-    </div>`;
+    </div>${nuevo ? '' : tabBar('entreno')}`;
     document.querySelectorAll('[data-w]').forEach((b) => b.onclick = () => { picked = b.dataset.w === 'cf' ? 'cf' : Number(b.dataset.w); draw(); });
     $('#go').onclick = () => {
       if (picked === 'cf') return go('crossfit');
@@ -695,12 +750,12 @@ async function renderCrossfit() {
         ${b.ejercicios.length ? `<ul class="lines">${b.ejercicios.map((x) => `<li><span>${esc(x.nombre)}</span><span>${esc(x.dosis || '')}</span></li>`).join('')}</ul>` : '<p class="small muted" style="margin:0">El PF lo explica en la sesión.</p>'}`).join('')}
     </details>`).join('');
   $('#app').innerHTML = `<div class="wrap">
-    <div class="top"><span class="brand">${FOX}CBMM</span><a href="#perfil">Mi perfil<span class="avatar">${esc(initials(S.perfil.nombre))}</span></a></div>
+    <div class="top"><span class="brand">${FOX}CBMM</span>${['pf', 'admin'].includes(S.perfil.rol) ? '<button class="link" data-act="back-pf">Vista PF</button>' : ''}</div>
     <div class="hero">${FOX}<p class="eyebrow">${esc(grupoName(S.perfil.grupo_id))} · ${esc(cf.titulo || 'CrossFit')}</p><h1>Rutinas de<br>CrossFit</h1><p>${cf.sesiones.length} rutinas · tocá una para ver los ejercicios</p></div>
     <p class="small muted" style="margin:18px 0 10px">Movilidad básica y activación antes de empezar. Los tiempos y las vueltas van al lado de cada bloque.</p>
     ${cards}
     <a class="btn ghost" href="#semana" style="margin-top:12px">Volver a las semanas</a>
-  </div>`;
+  </div>${tabBar('entreno')}`;
   document.querySelectorAll('details.cf').forEach((d) => d.addEventListener('toggle', () => { if (d.open) LS.set('cf-abierta', Number(d.dataset.i)); }));
 }
 
@@ -948,12 +1003,12 @@ async function renderEntreno() {
   if (token !== renderToken) return;
   const p = S.plan;
   const head = `<div class="top"><span class="brand">${FOX}CBMM</span>
-    <span class="row" style="gap:12px">${['pf', 'admin'].includes(S.perfil.rol) ? '<button class="link" data-act="back-pf">Vista PF</button>' : ''}<a href="#perfil">Mi perfil<span class="avatar">${esc(initials(S.perfil.nombre))}</span></a></span></div>`;
+    ${['pf', 'admin'].includes(S.perfil.rol) ? '<button class="link" data-act="back-pf">Vista PF</button>' : ''}</div>`;
   if (!p) {
     $('#app').innerHTML = `<div class="wrap stack">${head}
       <div class="hero">${FOX}<p class="eyebrow">${esc(grupoName(S.perfil.grupo_id))}</p><h1>Sin rutina<br>todavía</h1><p>El PF todavía no cargó el plan de tu grupo. Te va a aparecer acá apenas lo publique.</p></div>
       ${cfForGroup() ? '<a class="btn" href="#crossfit">Ver rutinas de CrossFit</a>' : ''}
-      <a class="btn ghost" href="#grupo">Cambiar de grupo</a></div>`;
+      <a class="btn ghost" href="#grupo">Cambiar de grupo</a></div>${tabBar('entreno')}`;
     return;
   }
   const dayBlocks = S.bloques.filter((b) => b.dia === S.day + 1);
@@ -1009,7 +1064,7 @@ async function renderEntreno() {
     <button class="btn" data-act="finish" style="margin-top:12px">Terminar el día</button>
     <button class="linkbtn" data-act="reset-day" style="align-self:center;margin:6px auto 0;display:block">↺ Reiniciar este día</button>
     ${timerHTML()}
-  </div>`;
+  </div>${tabBar('entreno')}`;
   bindTimer();
 }
 // ---------- Felicitaciones y confirmación al terminar el día ----------
@@ -1228,13 +1283,13 @@ async function renderCierre() {
   const labels = ['Muy fácil', 'Fácil', 'Justo', 'Duro', 'Al límite'];
   const e0 = S.sesion?.esfuerzo ? S.sesion.esfuerzo - 1 : S.effort;
   $('#app').innerHTML = `<div class="wrap stack">
-    <div class="top"><span class="brand">${FOX}CBMM</span><a href="#entreno">Volver al día</a></div>
+    <div class="top">${backBtn('Volver al día', 'entreno')}<span class="brand">${FOX}CBMM</span></div>
     <div class="hero" style="border-color:#a8333a;background:linear-gradient(135deg,#3a1420,#17264b)">${FOX}<p class="eyebrow">Semana ${semN(S.plan, S.week + 1)} · Día ${S.day + 1} · ${esc(grupoName(S.plan.grupo_id))}</p><h1>Día<br>${full ? 'completo' : 'terminado'}</h1><p>${full ? `${done} series marcadas · todas ✓` : `${done} de ${total} series marcadas`}</p></div>
     ${loads ? `<div class="panel"><p class="label">Tus cargas de hoy</p>${loads}</div>` : ''}
     <div><p class="label">¿Qué tan duro fue?</p><div class="effort" role="radiogroup" aria-label="Esfuerzo">${labels.map((l, i) => `<button type="button" role="radio" data-e="${i}" aria-pressed="${i === e0}" aria-checked="${i === e0}"><b>${i + 1}</b><span>${l}</span></button>`).join('')}</div></div>
     <label class="field">Algo para el PF (opcional)<textarea id="nota" maxlength="1000" placeholder="Ej.: en la búlgara me molestó la rodilla">${esc(S.sesion?.nota || '')}</textarea></label>
     <button class="btn" id="send">${S.sesion?.terminada ? 'Actualizar' : 'Enviar al PF'}</button>
-  </div>`;
+  </div>${tabBar('entreno')}`;
   let eff = e0;
   document.querySelectorAll('[data-e]').forEach((b) => b.onclick = () => { eff = Number(b.dataset.e); S.effort = eff; document.querySelectorAll('[data-e]').forEach((x) => { const on = Number(x.dataset.e) === eff; x.setAttribute('aria-pressed', on); x.setAttribute('aria-checked', on); }); });
   $('#send').onclick = () => {
@@ -1255,24 +1310,28 @@ async function renderPerfil() {
   const keys = new Map(fromPlan); for (const m of mx || []) if (!keys.has(m.ejercicio)) keys.set(m.ejercicio, m.ejercicio);
   const { data: com } = await db.from('comentarios').select('*').eq('jugador_id', S.user.id).order('creado_en', { ascending: false }).limit(20);
   const paso = LS.get('paso', 1);
+  // Mensajes nuevos del PF: se marcan y, al abrir el Perfil, quedan vistos
+  const seen = LS.get(seenKey(), null);
+  const isNew = (c) => c.autor_id !== S.user.id && (!seen || c.creado_en > seen);
+  if (!isPF()) { const last = (com || []).reduce((m, c) => (c.creado_en > m ? c.creado_en : m), seen || ''); if (last) LS.set(seenKey(), last); S.unreadPF = 0; unreadAt = Date.now(); }
   $('#app').innerHTML = `<div class="wrap stack">
-    <div class="top"><span class="brand">${FOX}CBMM</span><a href="#entreno">Volver al entrenamiento</a></div>
+    <div class="top"><span class="brand">${FOX}CBMM</span>${isPF() ? '<a href="#pf">Volver a la vista PF</a>' : ''}</div>
     <div class="row" style="gap:14px"><span class="avatar" style="width:60px;height:60px;font-size:20px">${esc(initials(S.perfil.nombre))}</span><div><h1 style="margin:0;font-size:24px;letter-spacing:-.04em">${esc(S.perfil.nombre || 'Sin nombre')}</h1><p class="small muted" style="margin:2px 0 0">${esc(S.user.email)}</p></div></div>
     <div class="panel row between"><div><p class="label" style="margin:0">Tu rutina</p><b style="font-size:20px;text-transform:uppercase">${esc(grupoName(S.perfil.grupo_id))}</b></div><a class="btn small ghost" href="#grupo">Cambiar</a></div>
-    <a class="panel row between" href="#progreso" style="text-decoration:none;color:var(--ink);border-color:var(--line2)"><div><p class="label" style="margin:0">Mi progreso</p><b style="font-size:17px">Ver cómo vienen tus pesos</b></div><svg viewBox="0 0 48 28" width="48" height="28" aria-hidden="true"><polyline points="2,24 14,18 26,20 38,9 46,4" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="46" cy="4" r="3" fill="var(--accent)"/></svg></a>
-    <a class="panel row between" href="#videos" style="flex-wrap:nowrap;text-decoration:none;color:var(--ink);border-color:var(--line2)"><div><p class="label" style="margin:0">Videos de ejercicios</p><b style="font-size:17px">${isPF() ? 'Subí videos para los jugadores' : 'Mirá cómo se hace cada ejercicio'}</b></div><span class="avatar" style="width:40px;height:40px;background:var(--fill);color:#fff;font-size:14px;padding-left:2px" aria-hidden="true">▶</span></a>
+    ${isPF() ? `<a class="panel row between" href="#progreso" style="text-decoration:none;color:var(--ink);border-color:var(--line2)"><div><p class="label" style="margin:0">Mi progreso</p><b style="font-size:17px">Ver cómo vienen tus pesos</b></div><svg viewBox="0 0 48 28" width="48" height="28" aria-hidden="true"><polyline points="2,24 14,18 26,20 38,9 46,4" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="46" cy="4" r="3" fill="var(--accent)"/></svg></a>
+    <a class="panel row between" href="#videos" style="flex-wrap:nowrap;text-decoration:none;color:var(--ink);border-color:var(--line2)"><div><p class="label" style="margin:0">Videos de ejercicios</p><b style="font-size:17px">Subí videos para los jugadores</b></div><span class="avatar" style="width:40px;height:40px;background:var(--fill);color:#fff;font-size:14px;padding-left:2px" aria-hidden="true">▶</span></a>` : ''}
     <section class="panel"><h2 style="margin:0;font-size:18px">Mis máximos</h2><p class="small muted" style="margin:3px 0 8px">Tu mejor repetición (1RM). Con esto se calculan los kilos de cada ejercicio.</p>
       ${keys.size ? [...keys.entries()].map(([k, n]) => `<div class="list-row"><span>${esc(n)}</span><span class="load" style="margin:0">${S.maximos[k] ? kgFmt(S.maximos[k]) + ' kg ' : ''}<button class="linkbtn${S.maximos[k] ? '' : ' red'}" data-act="max" data-key="${esc(k)}" data-name="${esc(n)}">${S.maximos[k] ? 'cambiar' : 'cargar'}</button></span></div>`).join('') : '<p class="small muted">Cuando tu plan tenga ejercicios con %, aparecen acá.</p>'}
       <div class="row" style="margin-top:10px"><label class="small muted" for="paso">Redondear kilos a</label><select id="paso" class="input" style="width:auto;min-height:40px">${[0.5, 1, 2, 2.5].map((v) => `<option value="${v}"${v === paso ? ' selected' : ''}>${String(v).replace('.', ',')} kg</option>`).join('')}</select></div>
     </section>
     <section class="panel"><h2 style="margin:0 0 6px;font-size:18px">Mensajes con el PF</h2>
-      ${(com || []).length ? com.map((c) => `<div class="bubble${c.autor_id !== S.user.id ? ' pf' : ''}" style="margin-top:6px"><small>${c.autor_id !== S.user.id ? 'PF' : 'Vos'} · ${fmtDate(c.creado_en)}</small>${esc(c.texto)}</div>`).join('') : '<p class="small muted">Todavía no hay mensajes.</p>'}
+      ${(com || []).length ? com.map((c) => `<div class="bubble${c.autor_id !== S.user.id ? ' pf' : ''}" style="margin-top:6px"><small>${c.autor_id !== S.user.id ? 'PF' : 'Vos'} · ${fmtDate(c.creado_en)}${!isPF() && isNew(c) ? '<span class="new">NUEVO</span>' : ''}</small>${esc(c.texto)}</div>`).join('') : '<p class="small muted">Todavía no hay mensajes.</p>'}
     </section>
     <section class="panel"><h2 style="margin:0 0 8px;font-size:18px">Cambiar contraseña</h2>
       <form id="f-pass" class="row" style="flex-wrap:nowrap"><input class="input" type="password" name="pass" minlength="8" required autocomplete="new-password" placeholder="Contraseña nueva (mín. 8)" aria-label="Contraseña nueva"><button class="btn small" type="submit">Guardar</button></form></section>
     ${['pf', 'admin'].includes(S.perfil.rol) ? '<button class="btn ghost" data-act="back-pf">Volver a la vista PF</button>' : ''}
     <button class="btn ghost" id="logout">Cerrar sesión</button>
-  </div>`;
+  </div>${tabBar('perfil')}`;
   $('#paso').onchange = (e) => { LS.set('paso', Number(e.target.value)); toast('Listo'); };
   $('#logout').onclick = () => db.auth.signOut();
   $('#f-pass').onsubmit = async (e) => {
@@ -1320,7 +1379,8 @@ async function renderVideos() {
   let planNames = [];
   if (pf) { const { data } = await db.from('items').select('nombre').limit(5000); planNames = [...new Map((data || []).map((i) => [catalogKey(i.nombre), i.nombre.trim()])).values()].sort((a, b) => a.localeCompare(b)); }
   if (token !== renderToken) return;
-  const back = isPF() ? '<a href="#pf">Volver a la vista PF</a>' : '<a href="#perfil">Volver al perfil</a>';
+  const fromEx = !pf && openId; // abierto desde "Ver video" de un ejercicio
+  const back = pf ? '<a href="#pf">Volver a la vista PF</a>' : '';
   const draw = () => {
     const vids = S.videos;
     const cats = [...new Set(vids.map((v) => v.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -1348,8 +1408,8 @@ async function renderVideos() {
     $('#app').innerHTML = `<div class="wrap stack">
       <datalist id="vid-names">${planNames.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
       <datalist id="vid-cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-      <div class="top"><span class="brand">${FOX}CBMM</span>${back}</div>
-      <div><p class="eyebrow">${pf ? 'Para los jugadores' : 'Técnica'}</p><h1 class="h1">Videos de<br>ejercicios</h1><p class="small muted" style="margin:0">${pf ? 'Subí videos de cómo se hace cada ejercicio. Los ven todos los jugadores desde su perfil.' : 'Cómo se hace cada ejercicio, cargado por los PF.'}</p></div>
+      <div class="top${fromEx ? ' sticky' : ''}">${fromEx ? backBtn('Volver al día', 'entreno') : ''}<span class="brand">${FOX}CBMM</span>${back}</div>
+      <div><p class="eyebrow">${pf ? 'Para los jugadores' : 'Técnica'}</p><h1 class="h1">Videos de<br>ejercicios</h1><p class="small muted" style="margin:0">${pf ? 'Subí videos de cómo se hace cada ejercicio. Los jugadores los ven en la pestaña Videos y en cada ejercicio.' : 'Cómo se hace cada ejercicio, cargado por los PF.'}</p></div>
       ${pf ? (adding ? form : '<button class="btn" id="vid-add">Subir un video</button>') : ''}
       ${vids.length ? `<input class="input" type="search" id="vid-q" placeholder="Buscar ejercicio" value="${esc(q)}" aria-label="Buscar ejercicio">
         ${cats.length > 1 ? `<div class="row" style="gap:6px">${['Todos', ...cats].map((c) => `<button class="opt" style="padding:6px 12px" data-cat="${esc(c)}" aria-pressed="${c === cat}">${esc(c)}</button>`).join('')}</div>` : ''}
@@ -1358,7 +1418,7 @@ async function renderVideos() {
             <div class="vid-body" data-body="${v.id}"></div>
           </details>`).join('')}`).join('') : '<p class="small muted">No hay videos con esa búsqueda.</p>'}</div>`
         : `<div class="panel"><p class="small muted" style="margin:0">${pf ? 'Todavía no subiste videos.' : 'Los PF todavía no subieron videos.'}</p></div>`}
-    </div>`;
+    </div>${tabBar('videos')}`;
     const fill = (d) => {
       const v = S.videos.find((x) => x.id === Number(d.dataset.id)); const body = d.querySelector('.vid-body');
       if (d.open && !body.innerHTML) body.innerHTML = `${videoPlayer(v)}${v.como_hacerlo ? `<p class="small" style="white-space:pre-wrap;margin:10px 0 0">${esc(v.como_hacerlo)}</p>` : ''}`;
@@ -1464,7 +1524,7 @@ async function renderProgreso() {
   const top = series.filter((x) => x.pts.length > 1 && x.first > 0).sort((a, b) => b.diff / b.first - a.diff / a.first)[0];
   const totalPts = series.reduce((t, x) => t + x.pts.length, 0);
   $('#app').innerHTML = `<div class="wrap stack">
-    <div class="top"><span class="brand">${FOX}CBMM</span><a href="#perfil">Volver al perfil</a></div>
+    <div class="top"><span class="brand">${FOX}CBMM</span>${isPF() ? '<a href="#perfil">Volver al perfil</a>' : ''}</div>
     <div><p class="eyebrow">${esc(S.perfil.nombre || '')}</p><h1 class="h1">Mi progreso</h1><p class="small muted" style="margin:0">Los kilos que anotaste en cada ejercicio, entrenamiento por entrenamiento.</p></div>
     ${series.length ? `<div class="prog-head">
       <div><b>${series.length}</b><span>Ejercicios</span></div>
@@ -1473,7 +1533,7 @@ async function renderProgreso() {
     </div>
     ${top && top.diff > 0 ? `<p class="small" style="margin:-4px 0 0;color:var(--muted)">Mejor suba: <b style="color:var(--ink)">${esc(top.nombre)}</b>, de ${kgFmt(top.first)} a ${kgFmt(top.last)} kg.</p>` : ''}
     ${series.map((x, i) => exCard(x, i)).join('')}` : `<div class="panel" style="text-align:center;padding:34px 18px"><svg viewBox="0 0 48 28" width="64" height="38" aria-hidden="true" style="opacity:.6"><polyline points="2,24 14,18 26,20 38,9 46,4" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><h2 style="margin:10px 0 6px;font-size:19px">Todavía no hay datos</h2><p class="small muted" style="margin:0">Cuando entrenes, anotá los kilos en el casillero <b>kg</b> de cada ejercicio. Acá vas a ver cómo suben semana a semana.</p></div>`}
-  </div>`;
+  </div>${tabBar('progreso')}`;
   bindCharts();
 }
 function exCard(x, i) {
@@ -1981,7 +2041,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 // ---------- Aviso de versión nueva ----------
 // Cada vez que se publica un cambio: subir APP_VERSION acá y el mismo número en version.json
 // (primero este archivo, después version.json).
-const APP_VERSION = 13;
+const APP_VERSION = 14;
 async function checkVersion() {
   if (!navigator.onLine || document.querySelector('.overlay.update')) return;
   try {
