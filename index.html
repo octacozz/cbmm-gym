@@ -1260,7 +1260,7 @@ async function renderPerfil() {
     <div class="row" style="gap:14px"><span class="avatar" style="width:60px;height:60px;font-size:20px">${esc(initials(S.perfil.nombre))}</span><div><h1 style="margin:0;font-size:24px;letter-spacing:-.04em">${esc(S.perfil.nombre || 'Sin nombre')}</h1><p class="small muted" style="margin:2px 0 0">${esc(S.user.email)}</p></div></div>
     <div class="panel row between"><div><p class="label" style="margin:0">Tu rutina</p><b style="font-size:20px;text-transform:uppercase">${esc(grupoName(S.perfil.grupo_id))}</b></div><a class="btn small ghost" href="#grupo">Cambiar</a></div>
     <a class="panel row between" href="#progreso" style="text-decoration:none;color:var(--ink);border-color:var(--line2)"><div><p class="label" style="margin:0">Mi progreso</p><b style="font-size:17px">Ver cómo vienen tus pesos</b></div><svg viewBox="0 0 48 28" width="48" height="28" aria-hidden="true"><polyline points="2,24 14,18 26,20 38,9 46,4" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="46" cy="4" r="3" fill="var(--accent)"/></svg></a>
-    <a class="panel row between" href="#videos" style="flex-wrap:nowrap;text-decoration:none;color:var(--ink);border-color:var(--line2)"><div><p class="label" style="margin:0">Videos de ejercicios</p><b style="font-size:17px">${['pf', 'admin'].includes(S.perfil.rol) ? 'Subí videos para los jugadores' : 'Mirá cómo se hace cada ejercicio'}</b></div><span class="avatar" style="width:40px;height:40px;background:var(--fill);color:#fff;font-size:14px;padding-left:2px" aria-hidden="true">▶</span></a>
+    <a class="panel row between" href="#videos" style="flex-wrap:nowrap;text-decoration:none;color:var(--ink);border-color:var(--line2)"><div><p class="label" style="margin:0">Videos de ejercicios</p><b style="font-size:17px">${isPF() ? 'Subí videos para los jugadores' : 'Mirá cómo se hace cada ejercicio'}</b></div><span class="avatar" style="width:40px;height:40px;background:var(--fill);color:#fff;font-size:14px;padding-left:2px" aria-hidden="true">▶</span></a>
     <section class="panel"><h2 style="margin:0;font-size:18px">Mis máximos</h2><p class="small muted" style="margin:3px 0 8px">Tu mejor repetición (1RM). Con esto se calculan los kilos de cada ejercicio.</p>
       ${keys.size ? [...keys.entries()].map(([k, n]) => `<div class="list-row"><span>${esc(n)}</span><span class="load" style="margin:0">${S.maximos[k] ? kgFmt(S.maximos[k]) + ' kg ' : ''}<button class="linkbtn${S.maximos[k] ? '' : ' red'}" data-act="max" data-key="${esc(k)}" data-name="${esc(n)}">${S.maximos[k] ? 'cambiar' : 'cargar'}</button></span></div>`).join('') : '<p class="small muted">Cuando tu plan tenga ejercicios con %, aparecen acá.</p>'}
       <div class="row" style="margin-top:10px"><label class="small muted" for="paso">Redondear kilos a</label><select id="paso" class="input" style="width:auto;min-height:40px">${[0.5, 1, 2, 2.5].map((v) => `<option value="${v}"${v === paso ? ' selected' : ''}>${String(v).replace('.', ',')} kg</option>`).join('')}</select></div>
@@ -1310,7 +1310,7 @@ function videoPlayer(v) {
 }
 async function renderVideos() {
   const token = ++renderToken;
-  const pf = ['pf', 'admin'].includes(S.perfil.rol);
+  const pf = isPF(); // en "Ver como jugador" se ve igual que un jugador: sin subir ni borrar
   $('#app').innerHTML = `<div class="wrap"><div class="loading">Cargando videos…</div></div>`;
   await loadVideos(true);
   if (token !== renderToken) return;
@@ -1953,7 +1953,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 // ---------- Aviso de versión nueva ----------
 // Cada vez que se publica un cambio: subir APP_VERSION acá y el mismo número en version.json
 // (primero este archivo, después version.json).
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 async function checkVersion() {
   if (!navigator.onLine || document.querySelector('.overlay.update')) return;
   try {
