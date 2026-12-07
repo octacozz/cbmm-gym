@@ -190,6 +190,12 @@ details.vidcard[open] summary .target{display:none}
 .ex-table th{color:var(--muted);font-size:10px;letter-spacing:.1em;text-transform:uppercase;background:none;border-top:0}
 .ex-table th:last-child,.ex-table td:last-child{text-align:right}
 details.tbl summary{cursor:pointer;color:var(--muted);font-size:12px;font-weight:750;margin-top:8px}
+details.cf summary{display:flex;align-items:flex-start;gap:10px;cursor:pointer;list-style:none}
+details.cf summary::-webkit-details-marker{display:none}
+details.cf .chev{color:var(--muted);transition:transform .15s}
+details.cf[open] .chev{transform:rotate(180deg)}
+details.cf .group-label{margin:14px 0 2px}
+.cf-det{text-transform:none;letter-spacing:0;font-weight:650;color:var(--faint)}
 .loading{display:grid;place-items:center;min-height:60vh;color:var(--muted)}
 .chat{display:flex;flex-direction:column;gap:6px;margin-top:8px}
 .bubble{padding:8px 10px;border-radius:10px;background:var(--bg);border:1px solid var(--line);font-size:14px}
@@ -519,6 +525,7 @@ function render() {
   if (v === 'videos' || v.startsWith('videos/')) return renderVideos();
   if (!S.perfil.grupo_id || v === 'grupo') return renderGroupPick();
   if (v.startsWith('semana')) return renderWeekPick();
+  if (v === 'crossfit') return renderCrossfit();
   if (v === 'cierre') return renderCierre();
   return renderEntreno();
 }
@@ -625,27 +632,76 @@ function renderGroupPick() {
 // (o el grupo todavía no tiene plan), se saltea y va directo al entrenamiento.
 async function renderWeekPick() {
   const token = ++renderToken;
-  try { await ensurePlan(); } catch (e) { return fail(e); }
+  let cf = null;
+  try { [, cf] = await Promise.all([ensurePlan(), loadCrossfit()]); } catch (e) { return fail(e); }
   if (token !== renderToken) return;
-  const p = S.plan, weeks = trackWeeks();
-  if (!p || weeks.length <= 1) return go('entreno');
+  const p = S.plan, track = p ? S.track : [];
+  if (!cf && track.length <= 1) return go('entreno');
   const nuevo = location.hash.includes('nuevo');
-  const now = S.track.some((r) => r.plan.inicio) ? currentTrackWeek() : null;
-  let picked = semN(p, S.week + 1);
+  const now = track.some((r) => r.plan.inicio) ? currentTrackWeek() : null;
+  // Un botón por tramo del plan (Semana 1 a 4, Semana 5 a 8…) y otro para CrossFit
+  const tramos = track.map((r, k) => ({ k, a: firstWeekOf(r.plan), b: lastWeekOf(r.plan), plan: r.plan }));
+  const cur = p ? semN(p, S.week + 1) : null;
+  let picked = tramos.find((t) => cur >= t.a && cur <= t.b)?.k ?? (tramos.length ? 0 : 'cf');
+  const range = (pl) => { if (!pl.inicio) return ''; const a = new Date(pl.inicio + 'T00:00:00'), z = new Date(a); z.setDate(z.getDate() + 7 * (pl.semanas || 1) - 1); const f = (d) => d.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }).replace('.', ''); return f(a) + ' al ' + f(z); };
   const draw = () => {
     $('#app').innerHTML = `<div class="wrap stack">
-      <div class="top"><span class="brand">${FOX}CBMM</span><span class="muted" style="letter-spacing:.08em;font-weight:650">${nuevo ? 'PASO 3 DE 3' : 'ELEGIR SEMANA'}</span></div>
-      <div><p class="eyebrow">${esc(grupoName(p.grupo_id))} · Plan de fuerza</p><h1 class="h1">¿Qué semana<br>hacés?</h1><p class="muted" style="margin:0">El plan tiene ${weeks.length} semanas. ${now ? 'Te marcamos la que toca según el calendario.' : 'Elegí en cuál estás.'} Después la podés cambiar desde la pantalla del día.</p></div>
-      <div class="stack" role="radiogroup" aria-label="Semana" style="gap:10px">
-        ${weeks.map((w) => { const pl = S.track[w.k].plan; return `<button type="button" class="choice" role="radio" aria-checked="${w.n === picked}" data-w="${w.n}"><span><b>Semana ${w.n}</b><span>${[w.n === now ? 'Esta semana' : '', weekDates(pl, w.i)].filter(Boolean).join(' · ') || pl.dias + ' días'}</span></span><span class="dot" aria-hidden="true"></span></button>`; }).join('')}
+      <div class="top"><span class="brand">${FOX}CBMM</span><span class="muted" style="letter-spacing:.08em;font-weight:650">${nuevo ? 'PASO 3 DE 3' : 'ELEGIR RUTINA'}</span></div>
+      <div><p class="eyebrow">${esc(grupoName(S.perfil.grupo_id))}</p><h1 class="h1">¿Qué rutina<br>hacés?</h1><p class="muted" style="margin:0">${tramos.length ? 'Elegí el plan de fuerza o la rutina de CrossFit. La semana y el día los elegís después.' : 'Tu grupo todavía no tiene plan de fuerza. Mientras tanto tenés la rutina de CrossFit.'}</p></div>
+      <div class="stack" role="radiogroup" aria-label="Rutina" style="gap:10px">
+        ${tramos.map((t) => `<button type="button" class="choice" role="radio" aria-checked="${t.k === picked}" data-w="${t.k}"><span><b>Semana ${t.a} a ${t.b}</b><span>${[now >= t.a && now <= t.b ? 'Esta semana es la ' + now : '', range(t.plan)].filter(Boolean).join(' · ') || t.plan.dias + ' días por semana'}</span></span><span class="dot" aria-hidden="true"></span></button>`).join('')}
+        ${cf ? `<button type="button" class="choice" role="radio" aria-checked="${picked === 'cf'}" data-w="cf"><span><b>Rutina CrossFit</b><span>${cf.sesiones.length} rutinas · core, AMRAP y campo</span></span><span class="dot" aria-hidden="true"></span></button>` : ''}
       </div>
       <button class="btn" id="go">Empezar</button>
       <a href="#grupo" class="small" style="text-align:center;color:var(--muted);font-weight:700">Cambiar de grupo</a>
     </div>`;
-    document.querySelectorAll('[data-w]').forEach((b) => b.onclick = () => { picked = Number(b.dataset.w); draw(); });
-    $('#go').onclick = () => { setWeek(picked); LS.set('gsemana-' + p.grupo_id, picked); go('entreno'); };
+    document.querySelectorAll('[data-w]').forEach((b) => b.onclick = () => { picked = b.dataset.w === 'cf' ? 'cf' : Number(b.dataset.w); draw(); });
+    $('#go').onclick = () => {
+      if (picked === 'cf') return go('crossfit');
+      const t = tramos[picked];
+      // Dentro del tramo: la semana que toca hoy, o la que venía haciendo, o la primera
+      const n = now >= t.a && now <= t.b ? now : cur >= t.a && cur <= t.b ? cur : t.a;
+      setWeek(n); LS.set('gsemana-' + p.grupo_id, n); go('entreno');
+    };
   };
   draw();
+}
+
+// ===================== CrossFit =====================
+// Rutinas de CrossFit del PF (crossfit.json, sale de "POST RUTINAS CROSSFIT.xlsx").
+// Son para todos los grupos menos Lesionados, que hacen readaptación.
+const cfForGroup = () => grupoName(S.perfil?.grupo_id) !== 'Lesionados';
+async function loadCrossfit() {
+  if (!cfForGroup()) return null;
+  try {
+    const r = await fetch('crossfit.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    LS.set('crossfit-cache', d);
+    S.crossfit = d;
+  } catch { S.crossfit = S.crossfit || LS.get('crossfit-cache', null); }
+  return S.crossfit?.sesiones?.length ? S.crossfit : null;
+}
+const cfDate = (s) => { const t = new Date(s + 'T00:00:00').toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'short' }).replace('.', '').replace(',', ''); return t.charAt(0).toUpperCase() + t.slice(1); };
+async function renderCrossfit() {
+  const token = ++renderToken;
+  const cf = await loadCrossfit();
+  if (token !== renderToken) return;
+  if (!cf) return go('entreno');
+  const open = Math.min(LS.get('cf-abierta', 0), cf.sesiones.length - 1);
+  const cards = cf.sesiones.map((ses, i) => `<details class="card cf" data-i="${i}"${i === open ? ' open' : ''}>
+      <summary><span class="num">${String(i + 1).padStart(2, '0')}</span><span style="flex:1;min-width:0"><h3>Rutina ${i + 1}</h3><p class="target">${esc(cfDate(ses.fecha))} · ${esc(ses.bloques.map((b) => b.titulo).join(', '))}</p></span><span class="chev" aria-hidden="true">▾</span></summary>
+      ${ses.bloques.map((b) => `<p class="group-label">${esc(b.titulo)}${b.detalle ? ` <span class="cf-det">· ${esc(b.detalle)}</span>` : ''}</p>
+        ${b.ejercicios.length ? `<ul class="lines">${b.ejercicios.map((x) => `<li><span>${esc(x.nombre)}</span><span>${esc(x.dosis || '')}</span></li>`).join('')}</ul>` : '<p class="small muted" style="margin:0">El PF lo explica en la sesión.</p>'}`).join('')}
+    </details>`).join('');
+  $('#app').innerHTML = `<div class="wrap">
+    <div class="top"><span class="brand">${FOX}CBMM</span><a href="#perfil">Mi perfil<span class="avatar">${esc(initials(S.perfil.nombre))}</span></a></div>
+    <div class="hero">${FOX}<p class="eyebrow">${esc(grupoName(S.perfil.grupo_id))} · ${esc(cf.titulo || 'CrossFit')}</p><h1>Rutinas de<br>CrossFit</h1><p>${cf.sesiones.length} rutinas · tocá una para ver los ejercicios</p></div>
+    <p class="small muted" style="margin:18px 0 10px">Movilidad básica y activación antes de empezar. Los tiempos y las vueltas van al lado de cada bloque.</p>
+    ${cards}
+    <a class="btn ghost" href="#semana" style="margin-top:12px">Volver a las semanas</a>
+  </div>`;
+  document.querySelectorAll('details.cf').forEach((d) => d.addEventListener('toggle', () => { if (d.open) LS.set('cf-abierta', Number(d.dataset.i)); }));
 }
 
 // ===================== Número de semana que se muestra =====================
@@ -896,6 +952,7 @@ async function renderEntreno() {
   if (!p) {
     $('#app').innerHTML = `<div class="wrap stack">${head}
       <div class="hero">${FOX}<p class="eyebrow">${esc(grupoName(S.perfil.grupo_id))}</p><h1>Sin rutina<br>todavía</h1><p>El PF todavía no cargó el plan de tu grupo. Te va a aparecer acá apenas lo publique.</p></div>
+      ${cfForGroup() ? '<a class="btn" href="#crossfit">Ver rutinas de CrossFit</a>' : ''}
       <a class="btn ghost" href="#grupo">Cambiar de grupo</a></div>`;
     return;
   }
@@ -942,7 +999,7 @@ async function renderEntreno() {
   $('#app').innerHTML = `<div class="wrap">${head}
     <div class="hero">${FOX}<p class="eyebrow">${esc(grupoName(p.grupo_id))} · ${esc(p.nombre)}</p><h1>Plan de<br>fuerza</h1><p>${trackWeeks().length} semanas · ${p.dias} días por semana</p></div>
     <p class="label" style="margin-top:22px">Semana</p>
-    <div class="grid" style="grid-template-columns:repeat(${Math.min(trackWeeks().length, 4)},minmax(0,1fr))">${trackWeeks().map((w) => `<button class="opt" data-act="week" data-i="${w.n}" aria-pressed="${w.n === semN(p, S.week + 1)}">Semana ${w.n}</button>`).join('')}</div>
+    <div class="grid" style="grid-template-columns:repeat(${Math.min(trackWeeks().length + (cfForGroup() ? 1 : 0), 4)},minmax(0,1fr))">${trackWeeks().map((w) => `<button class="opt" data-act="week" data-i="${w.n}" aria-pressed="${w.n === semN(p, S.week + 1)}">Semana ${w.n}</button>`).join('')}${cfForGroup() ? '<a class="opt" href="#crossfit" style="display:grid;place-items:center;color:var(--ink);text-decoration:none">Rutina CrossFit</a>' : ''}</div>
     <p class="label" style="margin-top:15px">Entrenamiento</p>
     <div class="grid" style="grid-template-columns:repeat(${Math.min(p.dias, 7)},minmax(0,1fr))">${Array.from({ length: p.dias }, (_, i) => `<button class="opt" data-act="day" data-i="${i}" aria-pressed="${i === S.day}">Día ${i + 1}</button>`).join('')}</div>
     <div class="session"><h2>Semana ${semN(S.plan, S.week + 1)} · Día ${S.day + 1}</h2><span>${total && done === total ? 'Día completo ✓' : `${done} / ${total} series`}</span></div>
@@ -1896,7 +1953,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 // ---------- Aviso de versión nueva ----------
 // Cada vez que se publica un cambio: subir APP_VERSION acá y el mismo número en version.json
 // (primero este archivo, después version.json).
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 async function checkVersion() {
   if (!navigator.onLine || document.querySelector('.overlay.update')) return;
   try {
