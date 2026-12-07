@@ -185,9 +185,8 @@ details.cuenta summary::-webkit-details-marker{display:none}
 details.cuenta summary::after{content:"›";font-size:22px;color:var(--faint);transition:transform .15s}
 details.cuenta[open] summary::after{transform:rotate(90deg)}
 /* Franja de "Ver como jugador" */
-.asp{position:fixed;top:0;left:0;right:0;z-index:16;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--warn);color:#2a1a00;font-weight:800;font-size:13px;padding:calc(6px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 6px max(16px,env(safe-area-inset-left))}
-.asp button{border:0;border-radius:8px;background:#2a1a00;color:var(--warn);font-weight:850;font-size:13px;min-height:34px;padding:0 12px}
-body:has(.asp) .wrap{padding-top:calc(58px + env(safe-area-inset-top))}
+.asp{position:fixed;z-index:16;top:max(12px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right),calc((100vw - 640px) / 2 + 16px));display:flex;align-items:center;gap:8px;padding:3px 3px 3px 12px;border:1px solid var(--line2);border-radius:999px;background:rgba(18,28,51,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:var(--muted);font-size:12px;font-weight:700}
+.asp button{border:0;border-radius:999px;background:var(--fill);color:#fff;font-weight:800;font-size:12px;min-height:32px;padding:0 12px}
 /* PF en el celular: pestañas abajo con "Más" */
 .pf-tabs{display:none}
 @media (max-width:820px){
@@ -579,7 +578,7 @@ const TAB_ICON = {
 function tabBar(cur) {
   if (isPF()) return '';
   setTimeout(refreshUnread, 0);
-  const asp = ['pf', 'admin'].includes(S.perfil.rol) ? '<div class="asp" role="status"><span>Estás viendo como jugador</span><button type="button" data-act="back-pf">Volver a PF</button></div>' : '';
+  const asp = ['pf', 'admin'].includes(S.perfil.rol) ? '<div class="asp" role="status"><span>Vista jugador</span><button type="button" data-act="back-pf">Volver a PF</button></div>' : '';
   const n = S.unreadPF || 0;
   const tabs = [['entreno', 'Entrenar', TAB_ICON.entreno], ['videos', 'Videos', TAB_ICON.videos], ['progreso', 'Progreso', TAB_ICON.progreso], ['perfil', 'Perfil', avatarHTML(S.user.id, S.perfil.nombre)]];
   return `${asp}<nav class="tabbar" aria-label="Secciones">${tabs.map(([h, name, ic]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic}${name}${h === 'perfil' ? `<span class="tab-dot" id="tab-dot"${n ? '' : ' hidden'} aria-label="${n} mensaje${n === 1 ? '' : 's'} nuevo${n === 1 ? '' : 's'} del PF">${n > 9 ? '9+' : n}</span>` : ''}</a>`).join('')}</nav>`;
@@ -2174,7 +2173,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 // ---------- Aviso de versión nueva ----------
 // Cada vez que se publica un cambio: subir APP_VERSION acá y el mismo número en version.json
 // (primero este archivo, después version.json).
-const APP_VERSION = 17;
+const APP_VERSION = 18;
 async function checkVersion() {
   if (!navigator.onLine || document.querySelector('.overlay.update')) return;
   try {
